@@ -1,9 +1,20 @@
-import { describe, it } from 'node:test';
+import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { register } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { isRetryableError, generateArc, callLlm } from '../lib/planning/generator.js';
+import {
+    isRetryableError,
+    generateArc,
+    prepareArc,
+    callLlm,
+    clearTemplateCache,
+    registerInspirationProvider,
+    unregisterInspirationProvider,
+    listInspirationProviders,
+    getActiveInspirationProvider,
+    formatCreativeSeedsBlock,
+} from '../lib/planning/generator.js';
 import { extension_settings, ConnectionManagerRequestService } from '../tests/mocks/st-mocks.js';
 
 describe('isRetryableError', () => {
@@ -276,5 +287,460 @@ describe('generateArc over the direct backend stream', { skip: !sillyTavernAvail
         assert.equal(result.error, null);
         assert.equal(result.arc.triggers[0].action, 'the clerk admits the guild emptied the granary');
         assert.equal(result.arc.beats[0].intention, 'The tally was found short.');
+    });
+});
+
+// ─── Creative-seeds provider registry & Phase 2 hook ────────────────────────
+
+describe('inspiration provider registry', () => {
+    afterEach(() => {
+        delete globalThis.storyArcInspirationProviders;
+    });
+
+    it('reads safely without creating globalThis.storyArcInspirationProviders when absent', () => {
+        assert.equal(globalThis.storyArcInspirationProviders, undefined);
+        assert.deepEqual(listInspirationProviders(), []);
+        assert.equal(getActiveInspirationProvider(), null);
+        assert.equal(getActiveInspirationProvider('any-id'), null);
+        assert.equal(unregisterInspirationProvider('any-id'), false);
+        assert.equal(globalThis.storyArcInspirationProviders, undefined);
+    });
+
+    it('registers, lists, resolves first valid provider, resolves by id, and unregisters', () => {
+        const first = { id: 'seed-a', label: 'Oracle A', generateSeeds: async () => ({ text: 'a' }) };
+        const second = { id: 'seed-b', label: 'Oracle B', generateSeeds: async () => ({ text: 'b' }) };
+
+        assert.equal(registerInspirationProvider(first), first);
+        assert.ok(globalThis.storyArcInspirationProviders instanceof Map);
+        registerInspirationProvider(second);
+
+        assert.deepEqual(listInspirationProviders(), [first, second]);
+        assert.equal(getActiveInspirationProvider(), first);
+        assert.equal(getActiveInspirationProvider('seed-b'), second);
+        assert.equal(getActiveInspirationProvider('missing-id'), null);
+
+        assert.equal(unregisterInspirationProvider('seed-a'), true);
+        assert.equal(unregisterInspirationProvider('seed-a'), false);
+        assert.equal(getActiveInspirationProvider(), second);
+    });
+
+    it('accepts providers pre-registered directly on globalThis before Story Arc runs', () => {
+        const preRegistered = { id: 'early', label: 'Early Source', generateSeeds: async () => ({ text: 'seed' }) };
+        const malformed = { id: 'broken', label: 'Broken', generateSeeds: 'not-a-function' };
+        globalThis.storyArcInspirationProviders = new Map([
+            ['broken', malformed],
+            ['early', preRegistered],
+        ]);
+
+        assert.deepEqual(listInspirationProviders(), [preRegistered]);
+        assert.equal(getActiveInspirationProvider(), preRegistered);
+        assert.equal(getActiveInspirationProvider('broken'), null);
+    });
+
+    it('rejects invalid provider shapes on register', () => {
+        for (const bad of [
+            null,
+            undefined,
+            {},
+            { id: '', label: 'X', generateSeeds: () => {} },
+            { id: '   ', label: 'X', generateSeeds: () => {} },
+            { id: 'ok', label: '', generateSeeds: () => {} },
+            { id: 'ok', label: '   ', generateSeeds: () => {} },
+            { id: 'ok', label: 'X', generateSeeds: 'nope' },
+        ]) {
+            assert.throws(() => registerInspirationProvider(bad), TypeError);
+        }
+        assert.equal(globalThis.storyArcInspirationProviders, undefined);
+    });
+});
+
+describe('formatCreativeSeedsBlock', () => {
+    it('returns an empty string when seedsText is empty, whitespace, or non-string', () => {
+        assert.equal(formatCreativeSeedsBlock(''), '');
+        assert.equal(formatCreativeSeedsBlock('   \n\t  '), '');
+        assert.equal(formatCreativeSeedsBlock(null), '');
+        assert.equal(formatCreativeSeedsBlock(undefined), '');
+    });
+
+    it('formats seeds with binding hierarchy, selective fit, transposition, naming, and rule constraints', () => {
+        const block = formatCreativeSeedsBlock('  Tension: A debtor holds leverage over the auditor.  ');
+
+        assert.ok(block.startsWith('== CREATIVE SEEDS (optional inspiration — transpose to this setting) ==\n'));
+        assert.ok(block.endsWith('\n\n'));
+        assert.ok(block.includes('Tension: A debtor holds leverage over the auditor.'));
+        assert.ok(block.includes('GENRE'));
+        assert.ok(block.includes("AUTHOR'S CREATIVE DIRECTION"));
+        assert.ok(block.includes("AUTHOR'S ANSWERS"));
+        assert.ok(block.includes('CAST'));
+        assert.ok(block.includes('ONE PLOT THREAD'));
+        assert.ok(block.includes('PLAN THE WORLD, NOT THE PLAYER CHARACTER'));
+        assert.ok(block.includes('freely drop any seed'));
+        assert.ok(block.includes('era, technology, magic/mundane rules, institutions, titles, vocabulary, social register'));
+        assert.ok(block.includes('name candidates'));
+        assert.ok(block.includes('never collide with CAST'));
+        assert.match(block, /never mention.*seeds.*tables.*prompts.*oracles/i);
+        assert.ok(block.includes('<=25 words'));
+    });
+});
+
+describe('generateArc creative-seeds hook', () => {
+    const originalFetch = globalThis.fetch;
+    const originalSendRequest = ConnectionManagerRequestService.sendRequest;
+    const originalWarn = console.warn;
+
+    const validPlanJson = JSON.stringify({
+        title: 'The Audit',
+        premise: 'An unexpected audit puts the harbor syndicate on edge.',
+        worldFacts: ['Harbor inspectors answer to the port board, not the syndicate.'],
+        beats: [{ id: 'ledger_hold', pressure: 'An inspector threatens to freeze the wharf accounts.', intention: 'The wharf accounts were frozen on record.' }],
+        secrets: [{ id: 'silent_partner', content: 'The auditor is quietly paying off the syndicate clerk to bury one cargo.', revealPhase: 'climax', holders: ['Noor'] }],
+        triggers: [{ id: 'cargo_named', condition: 'anyone asks about the missing manifest', action: 'the clerk abruptly closes the ledger and names the silent partner' }],
+    });
+
+    function setupProfileMock(replies) {
+        const sentPrompts = [];
+        const queue = [...replies];
+        extension_settings.story_arc = { enabled: true, defaultConnectionProfile: 'gen-profile-42' };
+        ConnectionManagerRequestService.sendRequest = async (_profileId, messages) => {
+            sentPrompts.push(messages[0].content);
+            const text = queue.shift();
+            if (typeof text === 'undefined') throw new Error('Unexpected extra LLM call');
+            return () => (async function* () { yield { text }; })();
+        };
+        globalThis.fetch = async (url) => {
+            const urlText = String(url);
+            if (urlText.endsWith('analyze-context.txt')) return new Response('ANALYZE');
+            if (urlText.endsWith('ask-questions.txt')) return new Response('QUESTIONS: {{USER_DIRECTION}}');
+            if (urlText.endsWith('generate-arc.txt')) return new Response('OUTLINE\n{{ARC_DIRECTIVES}}\n{{CREATIVE_SEEDS_BLOCK}}{{ARC_SO_FAR}}END');
+            if (urlText.endsWith('check-plan.txt')) return new Response('CHECK: {{TRIGGERS}}');
+            throw new Error(`Unexpected fetch ${urlText}`);
+        };
+        clearTemplateCache();
+        return sentPrompts;
+    }
+
+    afterEach(() => {
+        delete globalThis.storyArcInspirationProviders;
+        delete extension_settings.story_arc;
+        ConnectionManagerRequestService.sendRequest = originalSendRequest;
+        globalThis.fetch = originalFetch;
+        console.warn = originalWarn;
+        clearTemplateCache();
+    });
+
+    it('skips the provider and keeps the outline prompt byte-identical when useInspiration is false or omitted', async () => {
+        let called = false;
+        registerInspirationProvider({
+            id: 'test-seeds',
+            label: 'Test Seeds',
+            generateSeeds: async () => {
+                called = true;
+                return { text: 'Should never appear' };
+            },
+        });
+
+        const progressEvents = [];
+        const promptsWithProvider = setupProfileMock([
+            'Analysis complete.',
+            validPlanJson,
+            JSON.stringify({ revealed: [], rewrites: [], gates: [] }),
+        ]);
+        await generateArc(harvestedContext, 'Audit the docks', { onProgress: (phase, msg) => progressEvents.push([phase, msg]) });
+
+        assert.equal(called, false);
+        assert.equal(progressEvents.some(([phase]) => phase === 'seeds'), false);
+
+        delete globalThis.storyArcInspirationProviders;
+        const promptsWithoutProvider = setupProfileMock([
+            'Analysis complete.',
+            validPlanJson,
+            JSON.stringify({ revealed: [], rewrites: [], gates: [] }),
+        ]);
+        await generateArc(harvestedContext, 'Audit the docks');
+
+        assert.equal(promptsWithProvider[1], promptsWithoutProvider[1]);
+        assert.equal(promptsWithProvider[1], 'OUTLINE\n\nEND');
+    });
+
+    it('continues with a byte-identical prompt when useInspiration is true but no provider is registered', async () => {
+        const sentPrompts = setupProfileMock([
+            'Analysis complete.',
+            validPlanJson,
+            JSON.stringify({ revealed: [], rewrites: [], gates: [] }),
+        ]);
+
+        const result = await generateArc(harvestedContext, 'Audit the docks', {}, { useInspiration: true });
+
+        assert.equal(result.error, null);
+        assert.equal(sentPrompts[1], 'OUTLINE\n\nEND');
+    });
+
+    it('does not call the provider during prepareArc (Phase 1 or Questions)', async () => {
+        let seedCalls = 0;
+        registerInspirationProvider({
+            id: 'test-seeds',
+            label: 'Test Seeds',
+            generateSeeds: async () => {
+                seedCalls += 1;
+                return { text: 'secret seed' };
+            },
+        });
+        setupProfileMock([
+            'Analysis complete.',
+            JSON.stringify({ questions: [{ question: 'How tense?', suggestions: ['Quiet'] }] }),
+        ]);
+
+        const prepared = await prepareArc(harvestedContext, 'Audit the docks', {}, { useInspiration: true });
+
+        assert.equal(seedCalls, 0);
+        assert.equal(prepared.questions.length, 1);
+    });
+
+    it('calls the provider right before Phase 2 with full request payload, injects seeds, and still runs Phase 3', async () => {
+        const events = [];
+        const receivedRequests = [];
+        registerInspirationProvider({
+            id: 'test-seeds',
+            label: 'Test Seeds',
+            generateSeeds: async (request) => {
+                events.push('seeds:start');
+                receivedRequests.push(request);
+                return { text: 'Complication: A loyal clerk keeps a second ledger.', count: 1 };
+            },
+        });
+
+        const sentPrompts = setupProfileMock([
+            'Harbor tensions are rising.',
+            validPlanJson,
+            JSON.stringify({
+                revealed: [],
+                rewrites: [{ kind: 'trigger', id: 'cargo_named', text: 'the clerk snaps the ledger shut and avoids eye contact' }],
+                gates: [{ trigger: 'cargo_named', secret: 'silent_partner' }],
+            }),
+        ]);
+        const controller = new AbortController();
+        const contextWithCast = {
+            ...harvestedContext,
+            cast: [{ name: 'Noor', aliases: ['Harbor Clerk'], details: { role: 'clerk' } }],
+        };
+        const onProgress = (phase, message) => {
+            events.push(`${phase}:${message}`);
+        };
+
+        const result = await generateArc(contextWithCast, '  Audit the docks  ', { onProgress, signal: controller.signal }, {
+            useInspiration: true,
+            genre: 'Noir thriller',
+            themeSeeds: 'loyalty, complicity',
+            tier: 'act',
+            authorAnswers: [
+                { question: 'How dark?', answer: 'Grim but grounded.' },
+                { question: 'Ignored?', answer: '   ' },
+            ],
+        });
+
+        assert.equal(result.error, null);
+        assert.equal(receivedRequests.length, 1);
+        assert.deepEqual(receivedRequests[0], {
+            analysis: 'Harbor tensions are rising.',
+            userDirection: 'Audit the docks',
+            genre: 'Noir thriller',
+            themeSeeds: 'loyalty, complicity',
+            tier: 'act',
+            authorAnswers: [{ question: 'How dark?', answer: 'Grim but grounded.' }],
+            cast: contextWithCast.cast,
+            isReplan: false,
+            currentPremise: '',
+            generationProfileId: 'gen-profile-42',
+            signal: controller.signal,
+            onProgress,
+        });
+
+        const phase1Idx = events.findIndex(e => e.startsWith('phase1:'));
+        const seedsProgressIdx = events.indexOf('seeds:Drawing creative seeds...');
+        const seedsStartIdx = events.indexOf('seeds:start');
+        const phase2Idx = events.findIndex(e => e.startsWith('phase2:'));
+        const phase3Idx = events.findIndex(e => e.startsWith('phase3:'));
+        assert.ok(phase1Idx < seedsProgressIdx && seedsProgressIdx < seedsStartIdx && seedsStartIdx < phase2Idx && phase2Idx < phase3Idx, `unexpected order: ${events.join(' -> ')}`);
+
+        assert.ok(sentPrompts[1].includes('== CREATIVE SEEDS (optional inspiration — transpose to this setting) =='));
+        assert.ok(sentPrompts[1].includes('Complication: A loyal clerk keeps a second ledger.'));
+        // Phase 3 plan check still runs over the seeded arc
+        assert.equal(result.arc.triggers[0].action, 'the clerk snaps the ledger shut and avoids eye contact');
+        assert.equal(result.arc.triggers[0].secret, 'silent_partner');
+    });
+
+    it('passes isReplan and currentPremise when re-planning an existing arc', async () => {
+        let seenRequest = null;
+        registerInspirationProvider({
+            id: 'test-seeds',
+            label: 'Test Seeds',
+            generateSeeds: async (request) => {
+                seenRequest = request;
+                return { text: 'Twist: An old ally sold the seal.' };
+            },
+        });
+        setupProfileMock([
+            validPlanJson,
+            JSON.stringify({ revealed: [], rewrites: [], gates: [] }),
+        ]);
+
+        const reviseArc = {
+            id: 'arc_1',
+            title: 'The Audit',
+            premise: 'The harbor syndicate faces an audit.',
+            tier: 'episode',
+            focus: 'normal',
+            beats: [{ id: 'b1', status: 'completed', pressure: 'p', intention: 'i' }],
+            secrets: [],
+            foreshadowing: [],
+            triggers: [],
+            messageStart: 0,
+        };
+        await generateArc(harvestedContext, 'Push deeper', {}, {
+            analysis: 'Existing analysis.',
+            reviseArc,
+            useInspiration: true,
+        });
+
+        assert.equal(seenRequest.isReplan, true);
+        assert.equal(seenRequest.currentPremise, 'The harbor syndicate faces an audit.');
+        assert.equal(seenRequest.analysis, 'Existing analysis.');
+    });
+
+    it('selects an explicit inspirationProviderId and skips when that id is missing', async () => {
+        const calls = [];
+        registerInspirationProvider({ id: 'first', label: 'First', generateSeeds: async () => { calls.push('first'); return { text: 'first seed' }; } });
+        registerInspirationProvider({ id: 'second', label: 'Second', generateSeeds: async () => { calls.push('second'); return { text: 'second seed' }; } });
+
+        const sentPrompts = setupProfileMock([
+            validPlanJson,
+            JSON.stringify({ revealed: [], rewrites: [], gates: [] }),
+        ]);
+        await generateArc(harvestedContext, 'Dir', {}, { analysis: 'A', useInspiration: true, inspirationProviderId: 'second' });
+        assert.deepEqual(calls, ['second']);
+        assert.ok(sentPrompts[0].includes('second seed'));
+
+        const sentPromptsMissing = setupProfileMock([
+            validPlanJson,
+            JSON.stringify({ revealed: [], rewrites: [], gates: [] }),
+        ]);
+        await generateArc(harvestedContext, 'Dir', {}, { analysis: 'A', useInspiration: true, inspirationProviderId: 'nonexistent' });
+        assert.deepEqual(calls, ['second']);
+        assert.equal(sentPromptsMissing[0], 'OUTLINE\n\nEND');
+    });
+
+    it('reuses the same drawn seeds on a JSON-parse retry without re-rolling', async () => {
+        let seedCalls = 0;
+        registerInspirationProvider({
+            id: 'test-seeds',
+            label: 'Test Seeds',
+            generateSeeds: async () => {
+                seedCalls += 1;
+                return { text: `Roll #${seedCalls}: Hidden debt.` };
+            },
+        });
+        const sentPrompts = setupProfileMock([
+            'not json at all',
+            validPlanJson,
+            JSON.stringify({ revealed: [], rewrites: [], gates: [] }),
+        ]);
+
+        const result = await generateArc(harvestedContext, 'Dir', {}, { analysis: 'A', useInspiration: true });
+
+        assert.equal(result.error, null);
+        assert.equal(seedCalls, 1);
+        assert.ok(sentPrompts[0].includes('Roll #1: Hidden debt.'));
+        assert.ok(sentPrompts[1].includes('Roll #1: Hidden debt.'));
+    });
+
+    it('fails open when the provider throws (logs warning, reports retry progress, continues Phase 2 without seeds)', async () => {
+        const warnings = [];
+        console.warn = (...args) => warnings.push(args);
+        registerInspirationProvider({
+            id: 'flaky',
+            label: 'Flaky',
+            generateSeeds: async () => {
+                throw new Error('provider boom');
+            },
+        });
+        const sentPrompts = setupProfileMock([
+            validPlanJson,
+            JSON.stringify({ revealed: [], rewrites: [], gates: [] }),
+        ]);
+        const progressEvents = [];
+
+        const result = await generateArc(harvestedContext, 'Dir', {
+            onProgress: (phase, msg) => progressEvents.push([phase, msg]),
+        }, { analysis: 'A', useInspiration: true });
+
+        assert.equal(result.error, null);
+        assert.equal(sentPrompts[0], 'OUTLINE\n\nEND');
+        assert.ok(warnings.length >= 1);
+        assert.ok(progressEvents.some(([phase, msg]) => phase === 'retry' && msg === 'Creative seeds skipped (provider boom) — planning without them'));
+    });
+
+    it('fails open when the provider returns null, empty, whitespace, or non-string text', async () => {
+        for (const reply of [null, undefined, {}, { text: '' }, { text: '   ' }, { text: 42 }]) {
+            registerInspirationProvider({
+                id: 'empty',
+                label: 'Empty',
+                generateSeeds: async () => reply,
+            });
+            const sentPrompts = setupProfileMock([
+                validPlanJson,
+                JSON.stringify({ revealed: [], rewrites: [], gates: [] }),
+            ]);
+
+            const result = await generateArc(harvestedContext, 'Dir', {}, { analysis: 'A', useInspiration: true });
+
+            assert.equal(result.error, null);
+            assert.equal(sentPrompts[0], 'OUTLINE\n\nEND');
+        }
+    });
+
+    it('cancels cleanly without running Phase 2 when aborted while generateSeeds is running', async () => {
+        const controller = new AbortController();
+        registerInspirationProvider({
+            id: 'slow',
+            label: 'Slow',
+            generateSeeds: async ({ signal }) => {
+                controller.abort();
+                assert.equal(signal.aborted, true);
+                return { text: 'late seed' };
+            },
+        });
+        const sentPrompts = setupProfileMock([]);
+
+        const result = await generateArc(harvestedContext, 'Dir', {
+            signal: controller.signal,
+            isCancelled: () => controller.signal.aborted,
+        }, { analysis: 'A', useInspiration: true });
+
+        assert.deepEqual(result, { arc: null, error: 'Cancelled', code: 'cancelled' });
+        assert.equal(sentPrompts.length, 0);
+    });
+
+    it('cancels cleanly when generateSeeds throws after abort', async () => {
+        const controller = new AbortController();
+        const warnings = [];
+        console.warn = (...args) => warnings.push(args);
+        registerInspirationProvider({
+            id: 'abort-throw',
+            label: 'Abort Throw',
+            generateSeeds: async () => {
+                controller.abort();
+                throw new DOMException('Aborted', 'AbortError');
+            },
+        });
+        const sentPrompts = setupProfileMock([]);
+
+        const result = await generateArc(harvestedContext, 'Dir', {
+            signal: controller.signal,
+            isCancelled: () => controller.signal.aborted,
+        }, { analysis: 'A', useInspiration: true });
+
+        assert.deepEqual(result, { arc: null, error: 'Cancelled', code: 'cancelled' });
+        assert.equal(sentPrompts.length, 0);
+        assert.equal(warnings.length, 0);
     });
 });

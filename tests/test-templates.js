@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildPlanCheckVariables, fillTemplate, loadTemplate } from '../lib/planning/generator.js';
+import { checkPromptPlaceholders } from '../lib/planning/prompt-edits.js';
 
 describe('loadTemplate', () => {
     it('refuses a name outside its allow-list', async () => {
@@ -111,5 +112,32 @@ describe('a plan states world facts, never how to narrate (ADR-0009)', () => {
         assert.ok(text.includes('Never write narration instructions (tone, pacing, emphasis, how to portray someone)'));
         assert.ok(text.includes('The guild cannot compel a volunteer: it can only ask, reward or withhold favours.'));
         assert.ok(text.includes('world facts state facts only'));
+    });
+});
+
+describe('creative seeds placeholder in generate-arc.txt', () => {
+    const read = name => readFileSync(new URL(`../prompts/${name}`, import.meta.url), 'utf8');
+
+    it('places {{CREATIVE_SEEDS_BLOCK}} right after {{ARC_DIRECTIVES}} and before {{ARC_SO_FAR}} with zero churn when empty', () => {
+        const text = read('generate-arc.txt');
+        const directivesAt = text.indexOf('{{ARC_DIRECTIVES}}');
+        const seedsAt = text.indexOf('{{CREATIVE_SEEDS_BLOCK}}');
+        const arcSoFarAt = text.indexOf('{{ARC_SO_FAR}}');
+
+        assert.ok(directivesAt >= 0, 'ARC_DIRECTIVES present');
+        assert.ok(seedsAt > directivesAt, 'CREATIVE_SEEDS_BLOCK follows ARC_DIRECTIVES');
+        assert.ok(arcSoFarAt > seedsAt, 'ARC_SO_FAR follows CREATIVE_SEEDS_BLOCK');
+        assert.equal(text.slice(seedsAt, arcSoFarAt), '{{CREATIVE_SEEDS_BLOCK}}');
+        assert.equal(fillTemplate(text, { CREATIVE_SEEDS_BLOCK: '' }), text.replace('{{CREATIVE_SEEDS_BLOCK}}', ''));
+    });
+
+    it('is tracked by checkPromptPlaceholders and reported missing if an edit omits it', () => {
+        const builtIn = read('generate-arc.txt');
+        const edited = builtIn.replace('{{CREATIVE_SEEDS_BLOCK}}', '');
+        const check = checkPromptPlaceholders(builtIn, edited);
+
+        assert.ok(check.placeholders.includes('CREATIVE_SEEDS_BLOCK'));
+        assert.deepEqual(check.missing, ['CREATIVE_SEEDS_BLOCK']);
+        assert.deepEqual(check.unknown, []);
     });
 });

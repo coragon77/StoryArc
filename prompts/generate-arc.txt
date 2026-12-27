@@ -10,7 +10,7 @@ Honor the author's intent while grounding every element in the existing story.
 
 {{AUTHOR_ANSWERS_BLOCK}}{{THEMES_BLOCK}}{{TIER_BLOCK}}
 {{ARC_DIRECTIVES}}
-{{ARC_SO_FAR}}
+{{CREATIVE_SEEDS_BLOCK}}{{ARC_SO_FAR}}
 == CURRENTLY ACTIVE ARCS (other plot threads) ==
 Each running arc owns its own plot thread. Its events are BACKDROP here: backdrop may supply where or when a beat plays, never what happens in it.
 
