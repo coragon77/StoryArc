@@ -177,6 +177,17 @@
 .am-gets strong { font-weight: 600; }
 .am-detail-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 0 12px; border-bottom: 1px solid var(--line); margin-bottom: 14px; }
 .am-detail-bar .am-hint { flex: 1; min-width: 16em; }
+.am-seeds-btn { flex-shrink: 0; }
+.am-seeds-sec { margin-bottom: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.am-seeds-sec .am-hint { margin: -2px 0 8px; }
+.am-seeds-text {
+    margin: 0; padding: 10px 12px; border-radius: 6px;
+    background: var(--raised); border: 1px solid var(--line-strong);
+    color: var(--fg); font-family: var(--monoFontFamily, monospace);
+    font-size: 13px; line-height: 1.45;
+    white-space: pre-wrap; word-break: break-word;
+    max-height: 22em; overflow-y: auto;
+}
 .am-hint { font-size: 13px; color: var(--muted); margin: 0; line-height: 1.45; }
 .am-detail:not(.is-revealed) .am-plan-only { display: none !important; }
 .am-detail.is-revealed .am-hidden-only { display: none !important; }

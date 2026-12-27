@@ -2,10 +2,11 @@ import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { chat, chat_metadata } from './mocks/st-mocks.js';
 import {
-    buildArcAlert, buildArcDetail, buildFocusControl, buildLastBeatCell, buildManagerContent, buildPlanList,
-    buildSummary, describeWhatNarratorGets, endArcUndoSession, newestArcEditLabel, runArcEdit, sortActiveArcs,
+    buildArcAlert, buildArcDetail, buildFocusControl, buildLastBeatCell, buildManagerContent, buildPastArc, buildPlanList,
+    buildSummary, describeWhatNarratorGets, endArcUndoSession, newestArcEditLabel, runArcEdit, showArcManager, sortActiveArcs,
     startArcUndoSession, undoArcEdit,
 } from '../lib/ui/arc-manager.js';
+import { mockPopups, mockPopupState } from './mocks/st-mocks.js';
 import { buildBeatStrip } from '../lib/ui/beat-strip.js';
 import { pauseArc } from '../lib/injection/clock.js';
 import { updateArc } from '../lib/planning/storage.js';
@@ -83,7 +84,7 @@ const marks = [
     { arcId: 'other-arc', list: 'triggers', flag: 'fired', id: 'voss_accused', at: 2092 },
 ];
 
-const view = () => ({ activeOrder: ['act-1'], expanded: new Set(), revealed: new Set(), trackerOn: true });
+const view = () => ({ activeOrder: ['act-1'], expanded: new Set(), revealed: new Set(), seedsShown: new Set(), trackerOn: true });
 
 beforeEach(() => {
     chat.length = 2101;
@@ -486,5 +487,223 @@ describe('Arc Manager undo', () => {
         await runArcEdit('Paused', () => pauseArc('act-1'));
         assert.equal(newestArcEditLabel(), null);
         assert.equal(stored('act-1').focus, 'paused');
+    });
+});
+
+describe('buildArcDetail — creative seeds provenance', () => {
+    it('renders no seeds button or section for an unseeded arc or blank seeds text', () => {
+        for (const creativeSeeds of [undefined, null, { provider: 'Card Deck', text: '   ' }, { provider: 'Card Deck', text: 42 }]) {
+            const arc = makeAct(creativeSeeds === undefined ? {} : { creativeSeeds });
+            const html = buildArcDetail(arc, { activeArcs: [], pendingMarks: [], view: view() });
+            assert.equal(html.includes('data-act="toggle-seeds"'), false);
+            assert.equal(html.includes('data-seeds-sec='), false);
+            assert.equal(html.includes('am-seeds-'), false);
+        }
+    });
+
+    it('defaults safely when a caller passes a partial view without seedsShown', () => {
+        const arc = makeAct({ creativeSeeds: { provider: 'Prompt Deck', text: 'Salt, fog, a missing bell.' } });
+        const partialView = { activeOrder: ['act-1'], expanded: new Set(), revealed: new Set(), trackerOn: true };
+        const html = buildArcDetail(arc, { activeArcs: [], pendingMarks: [], view: partialView });
+        assert.ok(html.includes('aria-expanded="false"'));
+        assert.match(html, /<section class="am-sec am-sec-wide am-seeds-sec" data-seeds-sec="act-1"\s+hidden\s+aria-labelledby="am-seedsh-act-1">/);
+    });
+
+    it('renders active and past arcs with creative seeds hidden by default and outside am-plan-only', () => {
+        const seeds = { provider: 'Oracle Deck', text: 'Line 1: ash\nLine 2: <broken seal>' };
+        const activeHtml = buildArcDetail(makeAct({ creativeSeeds: seeds }), { activeArcs: [], pendingMarks: [], view: view() });
+        assert.ok(activeHtml.includes('<button type="button" class="menu_button am-seeds-btn" data-act="toggle-seeds" data-id="act-1" aria-expanded="false"'));
+        assert.ok(textOf(activeHtml).includes('Show seeds (Oracle Deck)'));
+        assert.match(activeHtml, /<section class="am-sec am-sec-wide am-seeds-sec" data-seeds-sec="act-1"\s+hidden\s+aria-labelledby="am-seedsh-act-1">/);
+        assert.equal(activeHtml.includes('am-seeds-sec am-plan-only'), false);
+        assert.ok(activeHtml.includes('Planning inspiration used when this arc was generated — never sent to the narrator.'));
+        assert.ok(activeHtml.includes('<pre class="am-seeds-text">Line 1: ash\nLine 2: &lt;broken seal&gt;</pre>'));
+
+        const pastArc = makeAct({ status: 'completed', creativeSeeds: seeds });
+        const pastView = { ...view(), expanded: new Set(['act-1']) };
+        const pastHtml = buildPastArc(pastArc, pastView);
+        assert.ok(pastHtml.includes('data-act="toggle-seeds" data-id="act-1"'));
+        assert.ok(textOf(pastHtml).includes('Show seeds (Oracle Deck)'));
+        assert.ok(pastHtml.includes('data-seeds-sec="act-1"'));
+    });
+
+    it('shows seeds independently of Reveal plan so secrets, clues and triggers stay hidden', () => {
+        const arc = makeAct({ creativeSeeds: { provider: 'Oracle Deck', text: 'A locked bell tower.' } });
+        const seedsOpenView = { ...view(), revealed: new Set(), seedsShown: new Set(['act-1']) };
+        const html = buildArcDetail(arc, { activeArcs: [], pendingMarks: [], view: seedsOpenView });
+
+        // Plan stays hidden behind Reveal plan.
+        assert.ok(html.startsWith('<div class="am-detail " data-detail="act-1">'));
+        assert.ok(textOf(html).includes('Reveal plan hidden'));
+        assert.ok(html.includes('<section class="am-sec am-sec-wide am-plan-only" aria-labelledby="am-sh-act-1">'));
+
+        // Seeds are expanded and outside am-plan-only.
+        assert.ok(html.includes('data-act="toggle-seeds" data-id="act-1" aria-expanded="true"'));
+        assert.ok(textOf(html).includes('Hide seeds (Oracle Deck)'));
+        const sectionTag = html.match(/<section class="am-sec am-sec-wide am-seeds-sec"[^>]*>/)[0];
+        assert.equal(sectionTag.includes('hidden'), false);
+        assert.equal(sectionTag.includes('am-plan-only'), false);
+    });
+
+    it('escapes HTML in provider and omits the parenthetical label when provider is missing or blank', () => {
+        const escapedArc = makeAct({ creativeSeeds: { provider: '<img src=x onerror=1>', text: 'Seed text' } });
+        const escapedHtml = buildArcDetail(escapedArc, { activeArcs: [], pendingMarks: [], view: view() });
+        assert.equal(escapedHtml.includes('<img src=x onerror=1>'), false);
+        assert.ok(escapedHtml.includes('Show seeds (&lt;img src=x onerror=1&gt;)'));
+        assert.ok(escapedHtml.includes('<h3 id="am-seedsh-act-1">Creative seeds <span class="muted">· &lt;img src=x onerror=1&gt;</span></h3>'));
+
+        for (const provider of [undefined, '', '   ']) {
+            const arc = makeAct({ creativeSeeds: provider === undefined ? { text: 'Seed text' } : { provider, text: 'Seed text' } });
+            const html = buildArcDetail(arc, { activeArcs: [], pendingMarks: [], view: view() });
+            assert.ok(html.includes('Show seeds</button>'), html);
+            assert.equal(html.includes('Show seeds ('), false);
+            assert.ok(html.includes('<h3 id="am-seedsh-act-1">Creative seeds</h3>'));
+        }
+    });
+
+    it('toggles seeds in an open session without changing revealed state and resets to hidden on reopen', async () => {
+        const prevDocument = globalThis.document;
+        const prevWindow = globalThis.window;
+        const prevJquery = globalThis.$;
+        const prevCss = globalThis.CSS;
+
+        const docHandlers = [];
+        const makeEl = (initial = {}) => ({
+            hidden: false,
+            dataset: {},
+            innerHTML: '',
+            textContent: '',
+            attrs: new Map(),
+            classList: {
+                _set: new Set(),
+                toggle(name, force) {
+                    const add = force === undefined ? !this._set.has(name) : Boolean(force);
+                    if (add) this._set.add(name); else this._set.delete(name);
+                },
+                contains(name) { return this._set.has(name); },
+            },
+            setAttribute(k, v) { this.attrs.set(k, String(v)); },
+            getAttribute(k) { return this.attrs.get(k) ?? null; },
+            addEventListener() {},
+            insertAdjacentHTML() {},
+            closest() { return null; },
+            querySelector() { return null; },
+            ...initial,
+        });
+
+        const button = makeEl({ dataset: { act: 'toggle-seeds', id: 'act-1' } });
+        button.setAttribute('aria-expanded', 'false');
+        button.innerHTML = '<i class="fa-solid fa-seedling" aria-hidden="true"></i> Show seeds (Oracle Deck)';
+        const expandButton = makeEl({ dataset: { act: 'expand', id: 'act-1' } });
+        expandButton.setAttribute('aria-expanded', 'false');
+        const section = makeEl({ hidden: true });
+        const detail = makeEl();
+        detail.querySelector = (sel) => {
+            if (sel === '[data-act="toggle-seeds"]') return button;
+            if (sel === '[data-seeds-sec]') return section;
+            return null;
+        };
+        const detailCell = makeEl();
+        const detailRow = makeEl({ hidden: true, firstElementChild: detailCell });
+        const arcBody = makeEl();
+        arcBody.querySelector = (sel) => {
+            if (sel === '.am-detail-row') return detailRow;
+            if (sel === '.am-expand') return expandButton;
+            return null;
+        };
+        const root = makeEl();
+        const dialog = makeEl();
+        root.closest = (sel) => (sel === 'dialog' ? dialog : null);
+        root.querySelector = (sel) => {
+            if (sel === '[data-detail="act-1"]') return detail;
+            if (sel === '#am-arc-act-1') return arcBody;
+            return null;
+        };
+        button.closest = (sel) => (sel === '#story-arc-manager, #am-menu' ? root : null);
+        expandButton.closest = (sel) => (sel === '#story-arc-manager, #am-menu' ? root : null);
+
+        globalThis.CSS = { escape: s => s };
+        globalThis.window = {};
+        globalThis.document = {
+            getElementById: (id) => (id === 'story-arc-manager' ? root : null),
+        };
+        globalThis.$ = (target) => ({
+            off(ns) {
+                if (target === globalThis.document) {
+                    for (let i = docHandlers.length - 1; i >= 0; i--) {
+                        if (docHandlers[i].event.endsWith(ns)) docHandlers.splice(i, 1);
+                    }
+                }
+                return this;
+            },
+            on(event, selector, fn) {
+                if (target === globalThis.document && typeof fn === 'function') {
+                    docHandlers.push({ event, selector, fn });
+                }
+                return this;
+            },
+        });
+
+        mockPopups.length = 0;
+        mockPopupState.holdOpen = true;
+        chat_metadata.story_arc = {
+            version: 1,
+            arcs: [makeAct({ creativeSeeds: { provider: 'Oracle Deck', text: 'A lantern on the quay.' } })],
+            pendingMarks: [],
+            settings: {},
+        };
+
+        const openPromises = [];
+        try {
+            const firstOpen = showArcManager();
+            openPromises.push(firstOpen);
+            await new Promise(resolve => setTimeout(resolve, 70));
+            const clickHandler = docHandlers.find(h => h.event === 'click.storyArcManager' && h.selector === '[data-act]');
+            assert.ok(clickHandler);
+
+            // Toggle open
+            await clickHandler.fn.call(button, { preventDefault() {} });
+            assert.equal(button.getAttribute('aria-expanded'), 'true');
+            assert.ok(textOf(button.innerHTML).includes('Hide seeds (Oracle Deck)'));
+            assert.equal(section.hidden, false);
+            assert.equal(detail.classList.contains('is-revealed'), false);
+
+            // Toggle closed
+            await clickHandler.fn.call(button, { preventDefault() {} });
+            assert.equal(button.getAttribute('aria-expanded'), 'false');
+            assert.ok(textOf(button.innerHTML).includes('Show seeds (Oracle Deck)'));
+            assert.equal(section.hidden, true);
+            assert.equal(detail.classList.contains('is-revealed'), false);
+
+            // Open again, then close popup and reopen: seeds must be hidden again in the new session
+            await clickHandler.fn.call(button, { preventDefault() {} });
+            assert.equal(section.hidden, false);
+            mockPopups[0].complete(0);
+            await firstOpen;
+
+            const secondOpen = showArcManager();
+            openPromises.push(secondOpen);
+            await new Promise(resolve => setTimeout(resolve, 70));
+            assert.equal(mockPopups.length, 2);
+            const secondClickHandler = docHandlers.find(h => h.event === 'click.storyArcManager' && h.selector === '[data-act]');
+            assert.ok(secondClickHandler);
+            // Expand the row inside the reopened session to inspect the HTML built from its fresh seedsShown set.
+            await secondClickHandler.fn.call(expandButton, { preventDefault() {} });
+            assert.ok(detailCell.innerHTML.includes('data-act="toggle-seeds" data-id="act-1" aria-expanded="false"'));
+            assert.ok(textOf(detailCell.innerHTML).includes('Show seeds (Oracle Deck)'));
+            assert.match(detailCell.innerHTML, /<section class="am-sec am-sec-wide am-seeds-sec" data-seeds-sec="act-1"\s+hidden\s+aria-labelledby="am-seedsh-act-1">/);
+            mockPopups[1].complete(0);
+            await secondOpen;
+        } finally {
+            for (const popup of mockPopups) {
+                if (popup.completedWith === undefined) popup.complete(0);
+            }
+            await Promise.allSettled(openPromises);
+            mockPopupState.holdOpen = false;
+            globalThis.document = prevDocument;
+            globalThis.window = prevWindow;
+            globalThis.$ = prevJquery;
+            globalThis.CSS = prevCss;
+        }
     });
 });

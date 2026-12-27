@@ -756,4 +756,161 @@ describe('generateArc creative-seeds hook', () => {
         assert.equal(sentPrompts.length, 0);
         assert.equal(warnings.length, 0);
     });
+
+    it('stamps arc.creativeSeeds with provider label and text on a new seeded arc (surviving Phase 3)', async () => {
+        const seedText = 'Complication: A loyal clerk keeps a second ledger.';
+        registerInspirationProvider({
+            id: 'test-seeds',
+            label: 'Test Seeds',
+            generateSeeds: async () => ({ text: seedText }),
+        });
+        setupProfileMock([
+            validPlanJson,
+            JSON.stringify({
+                revealed: [],
+                rewrites: [{ kind: 'trigger', id: 'cargo_named', text: 'the clerk closes the ledger quietly' }],
+                gates: [{ trigger: 'cargo_named', secret: 'silent_partner' }],
+            }),
+        ]);
+
+        const result = await generateArc(harvestedContext, 'Audit the docks', {}, {
+            analysis: 'A',
+            useInspiration: true,
+        });
+
+        assert.equal(result.error, null);
+        assert.deepEqual(result.arc.creativeSeeds, {
+            provider: 'Test Seeds',
+            text: seedText,
+        });
+        assert.equal(result.arc.triggers[0].action, 'the clerk closes the ledger quietly');
+    });
+
+    it('omits arc.creativeSeeds on a new unseeded arc and when the provider returns blank or throws', async () => {
+        setupProfileMock([
+            validPlanJson,
+            JSON.stringify({ revealed: [], rewrites: [], gates: [] }),
+        ]);
+        const unseeded = await generateArc(harvestedContext, 'Audit the docks', {}, { analysis: 'A' });
+        assert.equal(unseeded.error, null);
+        assert.equal(unseeded.arc.creativeSeeds, undefined);
+        assert.equal('creativeSeeds' in unseeded.arc, false);
+
+        console.warn = () => {};
+        registerInspirationProvider({
+            id: 'blank-seeds',
+            label: 'Blank Seeds',
+            generateSeeds: async () => ({ text: '   ' }),
+        });
+        setupProfileMock([
+            validPlanJson,
+            JSON.stringify({ revealed: [], rewrites: [], gates: [] }),
+        ]);
+        const blank = await generateArc(harvestedContext, 'Audit the docks', {}, { analysis: 'A', useInspiration: true });
+        assert.equal(blank.error, null);
+        assert.equal(blank.arc.creativeSeeds, undefined);
+        assert.equal('creativeSeeds' in blank.arc, false);
+
+        registerInspirationProvider({
+            id: 'failing-seeds',
+            label: 'Failing Seeds',
+            generateSeeds: async () => {
+                throw new Error('temporary failure');
+            },
+        });
+        setupProfileMock([
+            validPlanJson,
+            JSON.stringify({ revealed: [], rewrites: [], gates: [] }),
+        ]);
+        const failed = await generateArc(harvestedContext, 'Audit the docks', {}, { analysis: 'A', useInspiration: true });
+        assert.equal(failed.error, null);
+        assert.equal(failed.arc.creativeSeeds, undefined);
+        assert.equal('creativeSeeds' in failed.arc, false);
+    });
+
+    it('replaces arc.creativeSeeds when a re-plan draws new seeds', async () => {
+        registerInspirationProvider({
+            id: 'new-provider',
+            label: 'Second Source',
+            generateSeeds: async () => ({ text: 'Twist: The port board buried an earlier report.' }),
+        });
+        setupProfileMock([
+            validPlanJson,
+            JSON.stringify({ revealed: [], rewrites: [], gates: [] }),
+        ]);
+
+        const reviseArc = {
+            id: 'arc_1',
+            title: 'The Audit',
+            premise: 'The harbor syndicate faces an audit.',
+            tier: 'episode',
+            focus: 'normal',
+            beats: [{ id: 'b1', status: 'completed', pressure: 'p', intention: 'i' }],
+            secrets: [],
+            foreshadowing: [],
+            triggers: [],
+            messageStart: 0,
+            creativeSeeds: { provider: 'First Source', text: 'Old seed text.' },
+        };
+
+        const result = await generateArc(harvestedContext, 'Push deeper', {}, {
+            analysis: 'Existing analysis.',
+            reviseArc,
+            useInspiration: true,
+        });
+
+        assert.equal(result.error, null);
+        assert.deepEqual(result.arc.creativeSeeds, {
+            provider: 'Second Source',
+            text: 'Twist: The port board buried an earlier report.',
+        });
+    });
+
+    it('preserves reviseArc.creativeSeeds when a re-plan runs without drawing new seeds', async () => {
+        const previousSeeds = { provider: 'First Source', text: 'Old seed text.' };
+        const reviseArc = {
+            id: 'arc_1',
+            title: 'The Audit',
+            premise: 'The harbor syndicate faces an audit.',
+            tier: 'episode',
+            focus: 'normal',
+            beats: [{ id: 'b1', status: 'completed', pressure: 'p', intention: 'i' }],
+            secrets: [],
+            foreshadowing: [],
+            triggers: [],
+            messageStart: 0,
+            creativeSeeds: previousSeeds,
+        };
+
+        setupProfileMock([
+            validPlanJson,
+            JSON.stringify({ revealed: [], rewrites: [], gates: [] }),
+        ]);
+        const unseededReplan = await generateArc(harvestedContext, 'Push deeper', {}, {
+            analysis: 'Existing analysis.',
+            reviseArc,
+        });
+
+        assert.equal(unseededReplan.error, null);
+        assert.deepEqual(unseededReplan.arc.creativeSeeds, previousSeeds);
+
+        console.warn = () => {};
+        registerInspirationProvider({
+            id: 'blank-replan',
+            label: 'Second Source',
+            generateSeeds: async () => ({ text: '' }),
+        });
+        setupProfileMock([
+            validPlanJson,
+            JSON.stringify({ revealed: [], rewrites: [], gates: [] }),
+        ]);
+        const blankReplan = await generateArc(harvestedContext, 'Push deeper', {}, {
+            analysis: 'Existing analysis.',
+            reviseArc,
+            useInspiration: true,
+        });
+
+        assert.equal(blankReplan.error, null);
+        assert.deepEqual(blankReplan.arc.creativeSeeds, previousSeeds);
+    });
 });
