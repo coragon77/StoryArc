@@ -1,7 +1,7 @@
 import { describe, it, before, after, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildPremiseChoice, buildReviewStep, closeWizard, shortenAtWord } from '../lib/ui/wizard.js';
-import { clearTemplateCache } from '../lib/planning/generator.js';
+import { clearTemplateCache, registerInspirationProvider, unregisterInspirationProvider } from '../lib/planning/generator.js';
 import {
     chat, chat_metadata, extension_settings, mockSortedEntries, mockPopups, mockPopupState,
     ConnectionManagerRequestService,
@@ -233,6 +233,7 @@ afterEach(async () => {
     ConnectionManagerRequestService.sendRequest = originalSendRequest;
     delete extension_settings.story_arc;
     delete chat_metadata.story_arc;
+    delete globalThis.storyArcInspirationProviders;
     chat.length = 0;
     mockSortedEntries.length = 0;
 });
@@ -1134,5 +1135,280 @@ describe('wizard: a direction of only whitespace is blank', () => {
         const storedArc = chat_metadata.story_arc.arcs[0];
         assert.equal(storedArc.premise, 'The valley is starving.');
         assert.equal(storedArc.direction, '');
+    });
+});
+
+describe('wizard: creative-seeds provider hook', () => {
+    const pressureQuestions = JSON.stringify({ questions: [
+        { question: 'How does the pressure work?', suggestions: ['Open force', 'Deniable hints'] },
+    ] });
+
+    function installSeedTemplates() {
+        clearTemplateCache();
+        globalThis.fetch = async (url) => {
+            if (String(url).endsWith('analyze-context.txt')) return new Response('ANALYZE');
+            if (String(url).endsWith('ask-questions.txt')) return new Response('ASK');
+            if (String(url).endsWith('generate-arc.txt')) return new Response('OUTLINE\n{{CREATIVE_SEEDS_BLOCK}}END');
+            if (String(url).endsWith('check-plan.txt')) return new Response('CHECK');
+            throw new Error(`unexpected fetch ${url}`);
+        };
+    }
+
+    function installRecordedAnswers(answers) {
+        const sentPrompts = [];
+        ConnectionManagerRequestService.sendRequest = async (profileId, messages) => {
+            sentPrompts.push(messages[0].content);
+            const text = answers.shift();
+            return () => (async function* () { yield { text }; })();
+        };
+        return sentPrompts;
+    }
+
+    function registerMockProvider(overrides = {}) {
+        const calls = [];
+        const provider = {
+            id: 'test-oracle',
+            label: 'Test Oracle',
+            async generateSeeds(request) {
+                calls.push(request);
+                return { text: `- Secret twist seed #${calls.length}` };
+            },
+            ...overrides,
+        };
+        registerInspirationProvider(provider);
+        return { provider, calls };
+    }
+
+    beforeEach(() => {
+        installSeedTemplates();
+    });
+
+    afterEach(() => {
+        unregisterInspirationProvider('test-oracle');
+        clearTemplateCache();
+    });
+
+    it('keeps Direction, Questions, and Review controls unchanged when no provider is registered', async () => {
+        installRecordedAnswers(['The story stands at a crossroads.', pressureQuestions, granaryPlan, 'no check']);
+        await openWizard();
+
+        const directionFooter = fake.htmlById['story-arc-wizard-footer'];
+        assert.match(directionFooter, /id="story-arc-wizard-generate"/);
+        assert.doesNotMatch(directionFooter, /story-arc-wizard-generate-inspired/);
+
+        typeDirectionAndGenerate('Count the sacks.');
+        await settle();
+
+        const questionsFooter = fake.htmlById['story-arc-wizard-footer'];
+        assert.match(questionsFooter, /class="menu_button story-arc-wizard-primary" id="story-arc-wizard-plan-arc"/);
+        assert.doesNotMatch(questionsFooter, /story-arc-wizard-plan-arc-inspired/);
+
+        fake.trigger('click', '#story-arc-wizard-plan-arc');
+        await settle();
+
+        const reviewFooter = fake.htmlById['story-arc-wizard-footer'];
+        assert.match(reviewFooter, /<button type="button" class="menu_button" id="story-arc-wizard-regenerate">/);
+        assert.match(reviewFooter, /Regenerate\s*<\/button>/);
+        assert.doesNotMatch(reviewFooter, /title="Generate a fresh arc/);
+    });
+
+    it('renders both Generate buttons with an escaped provider label and toggles both with context loading', async () => {
+        registerMockProvider({ label: 'Oracle <Beta> & Co' });
+        chat.push(null);
+        await openWizard();
+
+        const footer = fake.htmlById['story-arc-wizard-footer'];
+        assert.match(footer, /<button type="button" class="menu_button" id="story-arc-wizard-generate" disabled>/);
+        assert.match(footer, /<button type="button" class="menu_button story-arc-wizard-primary" id="story-arc-wizard-generate-inspired" disabled>/);
+        assert.ok(footer.includes('Generate with Oracle &lt;Beta&gt; &amp; Co'));
+        assert.equal(fake.propsById['story-arc-wizard-generate'].disabled, true);
+        assert.equal(fake.propsById['story-arc-wizard-generate-inspired'].disabled, true);
+
+        chat.pop();
+        fake.trigger('click', '#story-arc-wizard-retry-context');
+        await settle();
+
+        assert.equal(fake.propsById['story-arc-wizard-generate'].disabled, false);
+        assert.equal(fake.propsById['story-arc-wizard-generate-inspired'].disabled, false);
+    });
+
+    it('plain Generate skips the provider and keeps Plan the arc primary on Questions', async () => {
+        const { calls } = registerMockProvider();
+        const sentPrompts = installRecordedAnswers(['The story stands at a crossroads.', pressureQuestions, granaryPlan, 'no check']);
+        await openWizard();
+
+        typeDirectionAndGenerate('Count the sacks.');
+        await settle();
+
+        const questionsFooter = fake.htmlById['story-arc-wizard-footer'];
+        assert.match(questionsFooter, /class="menu_button story-arc-wizard-primary" id="story-arc-wizard-plan-arc"/);
+        assert.match(questionsFooter, /class="menu_button" id="story-arc-wizard-plan-arc-inspired"/);
+        assert.ok(questionsFooter.includes('Plan with Test Oracle'));
+
+        fake.trigger('click', '#story-arc-wizard-plan-arc');
+        await settle();
+
+        assert.equal(calls.length, 0);
+        assert.equal(sentPrompts[2], 'OUTLINE\nEND');
+        const reviewFooter = fake.htmlById['story-arc-wizard-footer'];
+        assert.match(reviewFooter, /<button type="button" class="menu_button" id="story-arc-wizard-regenerate">/);
+        assert.doesNotMatch(reviewFooter, /Regenerate \(Test Oracle\)/);
+    });
+
+    it('Generate with provider carries seeded mode through Questions and invokes provider only in Phase 2', async () => {
+        const { calls } = registerMockProvider({ label: 'Oracle <1>' });
+        const sentPrompts = installRecordedAnswers(['The story stands at a crossroads.', pressureQuestions, granaryPlan, 'no check']);
+        await openWizard();
+
+        fake.valueById['story-arc-direction-input'] = 'Count the sacks.';
+        fake.valueById['story-arc-tier-select'] = 'episode';
+        fake.valueById['story-arc-genre-input'] = '';
+        fake.trigger('click', '#story-arc-wizard-generate-inspired');
+        await settle();
+
+        assert.equal(calls.length, 0);
+        const questionsFooter = fake.htmlById['story-arc-wizard-footer'];
+        assert.match(questionsFooter, /class="menu_button" id="story-arc-wizard-plan-arc"/);
+        assert.match(questionsFooter, /class="menu_button story-arc-wizard-primary" id="story-arc-wizard-plan-arc-inspired"/);
+        assert.ok(questionsFooter.includes('Plan with Oracle &lt;1&gt;'));
+
+        fake.trigger('click', '#story-arc-wizard-plan-arc-inspired');
+        await settle();
+
+        assert.equal(calls.length, 1);
+        assert.equal(sentPrompts[0], 'ANALYZE');
+        assert.equal(sentPrompts[1], 'ASK');
+        assert.match(sentPrompts[2], /Secret twist seed #1/);
+
+        const logText = fake.htmlById['story-arc-step-log'];
+        assert.match(logText, /Creative seeds drawn/);
+        assert.doesNotMatch(logText, /Secret twist seed #1/);
+
+        const reviewFooter = fake.htmlById['story-arc-wizard-footer'];
+        assert.ok(reviewFooter.includes('Regenerate (Oracle &lt;1&gt;)'));
+        assert.ok(reviewFooter.includes('title="Generate a fresh arc with Oracle &lt;1&gt; creative seeds"'));
+
+        // Back -> Keep the plan preserves the seeded Regenerate label and tooltip
+        fake.trigger('click', '#story-arc-wizard-back');
+        fake.trigger('click', '#story-arc-wizard-keep-plan');
+        const keptFooter = fake.htmlById['story-arc-wizard-footer'];
+        assert.ok(keptFooter.includes('Regenerate (Oracle &lt;1&gt;)'));
+        assert.ok(keptFooter.includes('title="Generate a fresh arc with Oracle &lt;1&gt; creative seeds"'));
+    });
+
+    it('switching mode at Questions overrides the choice from Direction', async () => {
+        const { calls } = registerMockProvider();
+        const sentPrompts = installRecordedAnswers([
+            'The story stands at a crossroads.',
+            pressureQuestions,
+            granaryPlan,
+            'no check',
+            granaryPlan,
+            'no check',
+        ]);
+        await openWizard();
+
+        // Start seeded at Direction, switch to plain at Questions
+        fake.valueById['story-arc-direction-input'] = 'Count the sacks.';
+        fake.valueById['story-arc-tier-select'] = 'episode';
+        fake.valueById['story-arc-genre-input'] = '';
+        fake.trigger('click', '#story-arc-wizard-generate-inspired');
+        await settle();
+
+        fake.trigger('click', '#story-arc-wizard-plan-arc');
+        await settle();
+
+        assert.equal(calls.length, 0);
+        assert.equal(sentPrompts[2], 'OUTLINE\nEND');
+
+        // Go back to Questions and switch to seeded
+        fake.trigger('click', '#story-arc-wizard-back');
+        fake.trigger('click', '#story-arc-wizard-discard-plan');
+        assert.match(fake.htmlById['story-arc-wizard-footer'], /class="menu_button story-arc-wizard-primary" id="story-arc-wizard-plan-arc"/);
+
+        fake.trigger('click', '#story-arc-wizard-plan-arc-inspired');
+        await settle();
+
+        assert.equal(calls.length, 1);
+        assert.match(sentPrompts[4], /Secret twist seed #1/);
+    });
+
+    it('Regenerate draws fresh seeds when seeded and skips the provider when plain', async () => {
+        const { calls } = registerMockProvider();
+        const sentPrompts = installRecordedAnswers([
+            'The story stands at a crossroads.',
+            NO_QUESTIONS,
+            granaryPlan,
+            'no check',
+            granaryPlan,
+            'no check',
+        ]);
+        await openWizard();
+
+        fake.valueById['story-arc-direction-input'] = 'Count the sacks.';
+        fake.valueById['story-arc-tier-select'] = 'episode';
+        fake.valueById['story-arc-genre-input'] = '';
+        fake.trigger('click', '#story-arc-wizard-generate-inspired');
+        await settle();
+
+        assert.equal(calls.length, 1);
+        assert.match(sentPrompts[2], /Secret twist seed #1/);
+
+        fake.trigger('click', '#story-arc-wizard-regenerate');
+        await settle();
+
+        assert.equal(calls.length, 2);
+        assert.match(sentPrompts[4], /Secret twist seed #2/);
+        assert.doesNotMatch(sentPrompts[4], /Secret twist seed #1/);
+
+        // Re-open and run plain: Regenerate keeps skipping the provider
+        fake.trigger('click', '#story-arc-wizard-cancel');
+        await settle();
+        installRecordedAnswers([
+            'The story stands at a crossroads.',
+            NO_QUESTIONS,
+            granaryPlan,
+            'no check',
+            granaryPlan,
+            'no check',
+        ]);
+        await openWizard();
+        typeDirectionAndGenerate('Count the sacks.');
+        await settle();
+        fake.trigger('click', '#story-arc-wizard-regenerate');
+        await settle();
+
+        assert.equal(calls.length, 2);
+    });
+
+    it('shows non-spoiler seeds log texts while active and when the provider fails', async () => {
+        const gate = {};
+        gate.promise = new Promise(resolve => { gate.release = resolve; });
+        registerMockProvider({
+            async generateSeeds() {
+                await gate.promise;
+                throw new Error('oracle offline');
+            },
+        });
+        const sentPrompts = installRecordedAnswers(['The story stands at a crossroads.', NO_QUESTIONS, granaryPlan, 'no check']);
+        await openWizard();
+
+        fake.valueById['story-arc-direction-input'] = 'Count the sacks.';
+        fake.valueById['story-arc-tier-select'] = 'episode';
+        fake.valueById['story-arc-genre-input'] = '';
+        fake.trigger('click', '#story-arc-wizard-generate-inspired');
+        await settle();
+
+        assert.match(fake.htmlById['story-arc-step-log'], /Drawing creative seeds…/);
+        assert.equal(fake.textById['story-arc-wizard-status'], 'Drawing creative seeds…');
+
+        gate.release();
+        await settle();
+
+        const logText = fake.htmlById['story-arc-step-log'];
+        assert.match(logText, /Creative seeds skipped/);
+        assert.match(logText, /Outline written/);
+        assert.equal(sentPrompts[2], 'OUTLINE\nEND');
+        assert.match(fake.htmlById['story-arc-wizard-content'], /The Granary/);
     });
 });
