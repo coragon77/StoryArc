@@ -1381,13 +1381,93 @@ describe('wizard: creative-seeds provider hook', () => {
         assert.equal(calls.length, 2);
     });
 
-    it('shows non-spoiler seeds log texts while active and when the provider fails', async () => {
+    it('shows non-spoiler seeds log texts while active and a single failed skip line without raw error text when the provider fails', async () => {
+        const originalWarn = console.warn;
+        const warnings = [];
+        console.warn = (...args) => warnings.push(args);
+        try {
+            const gate = {};
+            gate.promise = new Promise(resolve => { gate.release = resolve; });
+            registerMockProvider({
+                async generateSeeds() {
+                    await gate.promise;
+                    throw new Error('secret-offline-token');
+                },
+            });
+            const sentPrompts = installRecordedAnswers(['The story stands at a crossroads.', NO_QUESTIONS, granaryPlan, 'no check']);
+            await openWizard();
+
+            fake.valueById['story-arc-direction-input'] = 'Count the sacks.';
+            fake.valueById['story-arc-tier-select'] = 'episode';
+            fake.valueById['story-arc-genre-input'] = '';
+            fake.trigger('click', '#story-arc-wizard-generate-inspired');
+            await settle();
+
+            assert.match(fake.htmlById['story-arc-step-log'], /Drawing creative seeds…/);
+            assert.equal(fake.textById['story-arc-wizard-status'], 'Drawing creative seeds…');
+
+            gate.release();
+            await settle();
+
+            const logText = fake.htmlById['story-arc-step-log'];
+            const skipMatches = logText.match(/Creative seeds skipped/g) || [];
+            assert.equal(skipMatches.length, 1);
+            assert.match(logText, /<li class="story-arc-wizard-log-line is-failed">[\s\S]*?Creative seeds skipped[\s\S]*?<\/li>/);
+            assert.doesNotMatch(logText, /secret-offline-token/);
+            assert.doesNotMatch(logText, /Creative seeds drawn/);
+            assert.doesNotMatch(logText, /planning without them/);
+            assert.match(logText, /Outline written/);
+            assert.ok(warnings.length >= 1);
+            assert.equal(sentPrompts[2], 'OUTLINE\nEND');
+            assert.match(fake.htmlById['story-arc-wizard-content'], /The Granary/);
+        } finally {
+            console.warn = originalWarn;
+        }
+    });
+
+    it('shows a single failed Creative seeds skipped line when the provider returns blank text', async () => {
+        const originalWarn = console.warn;
+        const warnings = [];
+        console.warn = (...args) => warnings.push(args);
+        try {
+            registerMockProvider({
+                async generateSeeds() {
+                    return { text: '   ' };
+                },
+            });
+            const sentPrompts = installRecordedAnswers(['The story stands at a crossroads.', NO_QUESTIONS, granaryPlan, 'no check']);
+            await openWizard();
+
+            fake.valueById['story-arc-direction-input'] = 'Count the sacks.';
+            fake.valueById['story-arc-tier-select'] = 'episode';
+            fake.valueById['story-arc-genre-input'] = '';
+            fake.trigger('click', '#story-arc-wizard-generate-inspired');
+            await settle();
+
+            const logText = fake.htmlById['story-arc-step-log'];
+            const skipMatches = logText.match(/Creative seeds skipped/g) || [];
+            assert.equal(skipMatches.length, 1);
+            assert.match(logText, /<li class="story-arc-wizard-log-line is-failed">[\s\S]*?Creative seeds skipped[\s\S]*?<\/li>/);
+            assert.doesNotMatch(logText, /Creative seeds drawn/);
+            assert.doesNotMatch(logText, /planning without them/);
+            assert.match(logText, /Outline written/);
+            assert.ok(warnings.length >= 1);
+            assert.equal(sentPrompts[2], 'OUTLINE\nEND');
+            assert.match(fake.htmlById['story-arc-wizard-content'], /The Granary/);
+        } finally {
+            console.warn = originalWarn;
+        }
+    });
+
+    it('Back while generateSeeds is in-flight aborts signal and does not run Phase 2', async () => {
         const gate = {};
         gate.promise = new Promise(resolve => { gate.release = resolve; });
+        let capturedSignal = null;
         registerMockProvider({
-            async generateSeeds() {
+            async generateSeeds({ signal }) {
+                capturedSignal = signal;
                 await gate.promise;
-                throw new Error('oracle offline');
+                return { text: '- Late seed' };
             },
         });
         const sentPrompts = installRecordedAnswers(['The story stands at a crossroads.', NO_QUESTIONS, granaryPlan, 'no check']);
@@ -1399,16 +1479,82 @@ describe('wizard: creative-seeds provider hook', () => {
         fake.trigger('click', '#story-arc-wizard-generate-inspired');
         await settle();
 
-        assert.match(fake.htmlById['story-arc-step-log'], /Drawing creative seeds…/);
-        assert.equal(fake.textById['story-arc-wizard-status'], 'Drawing creative seeds…');
+        assert.ok(capturedSignal);
+        assert.equal(capturedSignal.aborted, false);
+
+        fake.trigger('click', '#story-arc-wizard-back');
+        assert.equal(capturedSignal.aborted, true);
 
         gate.release();
         await settle();
 
-        const logText = fake.htmlById['story-arc-step-log'];
-        assert.match(logText, /Creative seeds skipped/);
-        assert.match(logText, /Outline written/);
-        assert.equal(sentPrompts[2], 'OUTLINE\nEND');
+        assert.deepEqual(sentPrompts, ['ANALYZE', 'ASK']);
+        assert.match(fake.htmlById['story-arc-wizard-content'], /id="story-arc-direction-input"/);
+    });
+
+    it('closing the wizard while generateSeeds is in-flight aborts signal and does not run Phase 2', async () => {
+        const gate = {};
+        gate.promise = new Promise(resolve => { gate.release = resolve; });
+        let capturedSignal = null;
+        registerMockProvider({
+            async generateSeeds({ signal }) {
+                capturedSignal = signal;
+                await gate.promise;
+                return { text: '- Late seed' };
+            },
+        });
+        const sentPrompts = installRecordedAnswers(['The story stands at a crossroads.', NO_QUESTIONS, granaryPlan, 'no check']);
+        const popup = await openWizard();
+
+        fake.valueById['story-arc-direction-input'] = 'Count the sacks.';
+        fake.valueById['story-arc-tier-select'] = 'episode';
+        fake.valueById['story-arc-genre-input'] = '';
+        fake.trigger('click', '#story-arc-wizard-generate-inspired');
+        await settle();
+
+        assert.ok(capturedSignal);
+        assert.equal(capturedSignal.aborted, false);
+
+        closeWizard();
+        await settle();
+
+        assert.equal(popup.completedWith, 0);
+        assert.equal(capturedSignal.aborted, true);
+
+        gate.release();
+        await settle();
+
+        assert.deepEqual(sentPrompts, ['ANALYZE', 'ASK']);
+    });
+
+    it('Retry after a failed Phase 2 preserves useInspiration and calls the provider again', async () => {
+        const { calls } = registerMockProvider();
+        const sentPrompts = [];
+        const answers = ['The story stands at a crossroads.', NO_QUESTIONS, 'FAIL', granaryPlan, 'no check'];
+        ConnectionManagerRequestService.sendRequest = async (_profileId, messages) => {
+            sentPrompts.push(messages[0].content);
+            const text = answers.shift();
+            if (text === 'FAIL') throw new Error('500 Server Error');
+            return () => (async function* () { yield { text }; })();
+        };
+        await openWizard();
+
+        fake.valueById['story-arc-direction-input'] = 'Count the sacks.';
+        fake.valueById['story-arc-tier-select'] = 'episode';
+        fake.valueById['story-arc-genre-input'] = '';
+        fake.trigger('click', '#story-arc-wizard-generate-inspired');
+        await settle();
+
+        assert.equal(calls.length, 1);
+        assert.match(sentPrompts[2], /Secret twist seed #1/);
+        assert.match(fake.htmlById['story-arc-wizard-generation-error'], /The generation profile did not answer\./);
+
+        fake.trigger('click', '#story-arc-wizard-regenerate');
+        await settle();
+
+        assert.equal(calls.length, 2);
+        assert.match(sentPrompts[3], /Secret twist seed #2/);
         assert.match(fake.htmlById['story-arc-wizard-content'], /The Granary/);
+        assert.ok(fake.htmlById['story-arc-wizard-footer'].includes('Regenerate (Test Oracle)'));
     });
 });

@@ -653,7 +653,7 @@ describe('generateArc creative-seeds hook', () => {
         assert.ok(sentPrompts[1].includes('Roll #1: Hidden debt.'));
     });
 
-    it('fails open when the provider throws (logs warning, reports retry progress, continues Phase 2 without seeds)', async () => {
+    it('fails open when the provider throws (logs warning, emits seeds-skipped without raw error text, continues Phase 2 without seeds)', async () => {
         const warnings = [];
         console.warn = (...args) => warnings.push(args);
         registerInspirationProvider({
@@ -676,11 +676,16 @@ describe('generateArc creative-seeds hook', () => {
         assert.equal(result.error, null);
         assert.equal(sentPrompts[0], 'OUTLINE\n\nEND');
         assert.ok(warnings.length >= 1);
-        assert.ok(progressEvents.some(([phase, msg]) => phase === 'retry' && msg === 'Creative seeds skipped (provider boom) — planning without them'));
+        assert.ok(progressEvents.some(([phase, msg]) => phase === 'seeds-skipped' && msg === 'Creative seeds skipped — planning without them'));
+        assert.equal(progressEvents.some(([phase]) => phase === 'retry'), false);
+        assert.equal(progressEvents.some(([, msg]) => msg.includes('provider boom')), false);
     });
 
-    it('fails open when the provider returns null, empty, whitespace, or non-string text', async () => {
+    it('fails open when the provider returns null, empty, whitespace, or non-string text (logs warning and emits seeds-skipped)', async () => {
         for (const reply of [null, undefined, {}, { text: '' }, { text: '   ' }, { text: 42 }]) {
+            const warnings = [];
+            console.warn = (...args) => warnings.push(args);
+            const progressEvents = [];
             registerInspirationProvider({
                 id: 'empty',
                 label: 'Empty',
@@ -691,10 +696,18 @@ describe('generateArc creative-seeds hook', () => {
                 JSON.stringify({ revealed: [], rewrites: [], gates: [] }),
             ]);
 
-            const result = await generateArc(harvestedContext, 'Dir', {}, { analysis: 'A', useInspiration: true });
+            const result = await generateArc(harvestedContext, 'Dir', {
+                onProgress: (phase, msg) => progressEvents.push([phase, msg]),
+            }, { analysis: 'A', useInspiration: true });
 
             assert.equal(result.error, null);
             assert.equal(sentPrompts[0], 'OUTLINE\n\nEND');
+            assert.ok(warnings.length >= 1, `expected warning for reply ${JSON.stringify(reply)}`);
+            assert.ok(
+                progressEvents.some(([phase, msg]) => phase === 'seeds-skipped' && msg === 'Creative seeds skipped — planning without them'),
+                `expected seeds-skipped progress for reply ${JSON.stringify(reply)}`,
+            );
+            assert.equal(progressEvents.some(([phase]) => phase === 'retry'), false);
         }
     });
 
