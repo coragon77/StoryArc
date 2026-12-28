@@ -225,30 +225,17 @@ describe('spotlit episode', () => {
     });
 });
 
-describe('pacing clock — brake follows the clock', () => {
-    // estimatedLength 40, messageStart 0, 6 messages → setup, boundary at arc message 8.
-    it('brakes only the first normal episode when nothing is spotlit', () => {
-        const text = withChatLength(6, () => buildSignalInjection([
-            makeEpisode({ id: 'first', title: 'First Episode' }),
-            makeEpisode({ id: 'second', title: 'Second Episode' }),
-        ]));
-        assert.ok(text.includes('- "First Episode": do not advance to the next phase before arc message 8.'));
-        assert.equal(text.includes('"Second Episode"'), false);
-    });
-
-    it('brakes the spotlit episode instead, once one is spotlit', () => {
-        const text = withChatLength(6, () => buildSignalInjection([
+describe('no ARC PACING brake for any tier', () => {
+    it('emits no ARC PACING block for normal or spotlit episodes, or for acts', () => {
+        const episodes = withChatLength(6, () => buildSignalInjection([
             makeEpisode({ id: 'first', title: 'First Episode' }),
             makeEpisode({ id: 'second', title: 'Second Episode', focus: 'spotlight', estimatedLength: 20 }),
         ]));
-        // 0.20 * 20 = arc message 4.
-        assert.ok(text.includes('- "Second Episode": do not advance to the next phase before arc message 4.'));
-        assert.equal(text.includes('"First Episode"'), false);
-    });
+        assert.equal(episodes.includes('ARC PACING:'), false);
+        assert.ok(episodes.startsWith('CONTINUATION:'));
 
-    it('emits no brake when only a spotlit act is active', () => {
-        const text = withChatLength(10, () => buildSignalInjection([makeAct()]));
-        assert.equal(text.includes('ARC PACING:'), false);
+        const actOnly = withChatLength(10, () => buildSignalInjection([makeAct()]));
+        assert.equal(actOnly.includes('ARC PACING:'), false);
     });
 });
 

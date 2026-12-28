@@ -161,13 +161,13 @@ describe('maskSpoilerLines — an unnamed relative as planned holder', () => {
 describe('buildSentViewContent — the strip, the reader and their states', () => {
     const noSpoilers = { spoilerLines: [], plannedHolderNames: [] };
 
-    function requestOf(texts, stamp = '[Arc: message 3 of ~60]') {
+    function requestOf(texts) {
         const prompts = [
             { key: 'story_arc_plan', text: texts.plan ?? '' },
             { key: 'story_arc_knowledge', text: texts.knowledge ?? '' },
             { key: 'story_arc_signals', text: texts.signals ?? '' },
         ];
-        return { parts: partsInReadingOrder(prompts, stamp), newestMessageIndex: 4, stampMessageIndex: 3, replyIndex: 5, savedAt: '2026-11-12T10:00:00.000Z' };
+        return { parts: partsInReadingOrder(prompts), newestMessageIndex: 4, replyIndex: 5, savedAt: '2026-11-12T10:00:00.000Z' };
     }
 
     function viewOf(overrides) {
@@ -178,7 +178,7 @@ describe('buildSentViewContent — the strip, the reader and their states', () =
         };
     }
 
-    it('draws the four parts in the order the narrator reads them, with their tokens', () => {
+    it('draws the three parts in the order the narrator reads them, with their tokens', () => {
         const html = buildSentViewContent(viewOf({}));
 
         const blocks = [...html.matchAll(/data-sv-part="([^"]+)"[^>]*>\s*<b>([^<]+)<\/b><span class="sv-block-tokens">([^<]+)</g)]
@@ -186,17 +186,16 @@ describe('buildSentViewContent — the strip, the reader and their states', () =
         assert.deepEqual(blocks, [
             ['story_arc_plan', 'Arc plan', '5'],
             ['story_arc_knowledge', 'Cast &amp; who knows what', '4'],
-            ['stamp', 'Message stamp', '6'],
             ['story_arc_signals', 'Pacing and checks', '5'],
         ]);
         assert.ok(html.includes('5 tokens of a 3,000 budget'), html);
-        assert.ok(html.includes('<span class="sv-block-where">On message #3</span>'), html);
-        assert.ok(html.includes('Story Arc would add <b>20 tokens</b> to the next request'), html);
+        assert.equal(html.includes('Message stamp'), false);
+        assert.ok(html.includes('Story Arc would add <b>14 tokens</b> to the next request'), html);
     });
 
     it('says so when Story Arc is off, and when it sends nothing', () => {
         assert.ok(buildSentViewContent(viewOf({ enabled: false })).includes('Story Arc is off: it sends nothing.'));
-        assert.ok(buildSentViewContent(viewOf({ next: requestOf({}, '') })).includes('Story Arc sends nothing to this chat right now.'));
+        assert.ok(buildSentViewContent(viewOf({ next: requestOf({}) })).includes('Story Arc sends nothing to this chat right now.'));
     });
 
     it('disables Last sent while the chat has no record of a send', () => {

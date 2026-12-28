@@ -112,6 +112,25 @@ describe('buildWatchReplyVariables — conditional tasks', () => {
         assert.equal(vars.TASKS_CONTEXT.includes('EARLIER MESSAGES'), false, 'nothing stands before the covered window here');
     });
 
+    it('listRecognisableBeats offers all open unlocked beats (active and pending) for episodes while excluding locked, completed, and skipped', () => {
+        const episode = {
+            id: 'epi00001-full-id',
+            title: 'Night Shift',
+            status: 'active',
+            tier: 'episode',
+            focus: 'normal',
+            beats: [
+                { id: 'b_done', intention: 'Already happened.', status: 'completed' },
+                { id: 'b_skip', intention: 'Moved past.', status: 'skipped' },
+                { id: 'b_active', intention: 'The guard challenges them.', status: 'active' },
+                { id: 'b_pending', intention: 'They reach the roof.', status: 'pending' },
+                { id: 'b_locked', intention: 'Locked legacy beat.', status: 'locked', unlockAfter: ['b_active'] },
+            ],
+        };
+        const [listed] = listRecognisableBeats([episode]);
+        assert.deepEqual(listed.active.map(entry => entry.developmentId), ['epi00001:b_active', 'epi00001:b_pending']);
+    });
+
     it('puts the earlier messages of the beat check last in the context, hidden ones left out', () => {
         const messages = [
             { is_user: false, name: 'Narrator', mes: 'The ring lands on the table.' },
@@ -252,6 +271,41 @@ describe('applyWatchAnswer — quote verification, presence, clues, secrets', ()
             eventQuote: 'Ellie unclasped both bracers in the warehouse',
             uptakeQuote: 'You took them off. Out here?',
         });
+    });
+
+    it('closes a later pending episode beat on uptake and skips earlier open beats, leaving 0 active beats for linger', async () => {
+        const episode = {
+            ...makeAct(),
+            id: 'epi00001-full-id',
+            tier: 'episode',
+            beats: [
+                { id: 'b1', pressure: 'p1', intention: 'First beat.', status: 'active', unlockAfter: [], optional: false },
+                { id: 'b2', pressure: 'p2', intention: 'Optional beat.', status: 'pending', unlockAfter: [], optional: true },
+                { id: 'bracers_off', pressure: 'p3', intention: 'Ellie has removed her power bracers off-site in front of a witness.', status: 'pending', unlockAfter: [], optional: false },
+                { id: 'b4', pressure: 'p4', intention: 'Aftermath beat.', status: 'pending', unlockAfter: [], optional: false },
+            ],
+        };
+        setupChat(UPTAKE_CHAT, [episode]);
+
+        const accepted = await applyWatchAnswer({
+            ledger: chat_metadata.story_arc.knowledge,
+            activeArcs: [episode],
+            answer: {
+                fulfilled: [{
+                    id: 'epi00001:bracers_off',
+                    event: 'Ellie unclasped both bracers in the warehouse',
+                    uptake: 'You took them off. Out here?',
+                }],
+            },
+            messageIndex: 2,
+            beatCheckTexts: collectStoryTexts(chat, 0, 2),
+            tasks: { fulfilled: true },
+        });
+
+        assert.equal(accepted.beatsChanged, true);
+        assert.deepEqual(episode.beats.map(beat => beat.status), ['skipped', 'skipped', 'completed', 'pending']);
+        assert.deepEqual(episode.beats[2].completion.skipped, ['b1', 'b2']);
+        assert.equal(episode.status, 'active');
     });
 
     it('leaves a beat open when both quotes stand in one message: a line alone closes nothing', async () => {

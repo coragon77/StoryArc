@@ -1,46 +1,12 @@
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { selectPacingClock, pauseArc, resumeArc, spotlightArc, reactivateArc } from '../lib/injection/clock.js';
-import { buildStamp } from '../lib/injection/stamping.js';
+import { pauseArc, resumeArc, spotlightArc, reactivateArc } from '../lib/injection/clock.js';
 import { calculatePhase } from '../lib/injection/pacing.js';
 import { chat, chat_metadata } from './mocks/st-mocks.js';
 
 function arc(id, tier, focus) {
     return { id, title: id, status: 'active', tier, focus, messageStart: 0, estimatedLength: 40, beats: [] };
 }
-
-describe('selectPacingClock', () => {
-    it('picks the first normal episode in storage order', () => {
-        const clock = selectPacingClock([arc('one', 'episode', 'normal'), arc('two', 'episode', 'normal')]);
-        assert.equal(clock.id, 'one');
-    });
-
-    it('never picks a paused episode', () => {
-        const clock = selectPacingClock([arc('paused', 'episode', 'paused'), arc('live', 'episode', 'normal')]);
-        assert.equal(clock.id, 'live');
-    });
-
-    it('never picks an act or a saga', () => {
-        const clock = selectPacingClock([arc('act', 'act', 'normal'), arc('saga', 'saga', 'spotlight'), arc('ep', 'episode', 'normal')]);
-        assert.equal(clock.id, 'ep');
-    });
-
-    it('prefers the spotlit episode over an earlier normal one', () => {
-        const clock = selectPacingClock([arc('first', 'episode', 'normal'), arc('lit', 'episode', 'spotlight')]);
-        assert.equal(clock.id, 'lit');
-    });
-
-    it('treats an arc without a tier (planned before tiers) as an episode', () => {
-        const untiered = arc('old', undefined, 'normal');
-        delete untiered.tier;
-        assert.equal(selectPacingClock([arc('act', 'act', 'normal'), untiered]).id, 'old');
-    });
-
-    it('returns undefined when no episode can be the clock', () => {
-        assert.equal(selectPacingClock([arc('paused', 'episode', 'paused'), arc('act', 'act', 'normal')]), undefined);
-        assert.equal(selectPacingClock([]), undefined);
-    });
-});
 
 describe('pauseArc / resumeArc — clock freeze', () => {
     beforeEach(() => {
@@ -82,15 +48,6 @@ describe('pauseArc / resumeArc — clock freeze', () => {
         assert.equal(stored().pausedAt, null);
         assert.equal(stored().messageStart, 103);
         assert.equal(stored().lastFulfilledAt, 107);
-    });
-
-    it('the stamp number continues where it stopped (message 12 before and after)', async () => {
-        chat.length = 100;
-        assert.equal(buildStamp(stored(), 99), '[Arc: message 12 of ~40]');
-        await pauseArc('a');
-        chat.length = 115;
-        await resumeArc('a');
-        assert.equal(buildStamp(stored(), 114), '[Arc: message 12 of ~40]');
     });
 
     it('resumeArc defaults to normal', async () => {
@@ -249,7 +206,6 @@ describe('reactivateArc — a past arc comes back', () => {
             messageStart: 300, estimatedLength: 40, beats: [], pausedAt: null, lastFulfilledAt: 140, reactivatedAt: 300,
         });
         assert.equal(storedArc('lit').focus, 'spotlight');
-        assert.equal(selectPacingClock(chat_metadata.story_arc.arcs.filter(a => a.status === 'active')).id, 'lit');
     });
 
     it('an arc ended while paused is no longer paused, and its clock starts at the reactivation', async () => {
@@ -262,25 +218,24 @@ describe('reactivateArc — a past arc comes back', () => {
         assert.equal(storedArc('dropped').reactivatedAt, 300);
     });
 
-    it('restarts the phase count: a completed episode comes back in setup, counting from the reactivation', async () => {
+    it('restarts the message count from reactivation while keeping the beats\' planned phase', async () => {
         const won = storedArc('won');
         won.beats = [{ id: 'b1', status: 'completed' }, { id: 'b2', status: 'completed' }];
         chat.length = 300;
         assert.equal(calculatePhase(won).phase, 'resolution');
         await reactivateArc('won');
-        assert.deepEqual(calculatePhase(storedArc('won')), { phase: 'setup', label: 'Setup', messageCount: 0, messageRatio: 0 });
+        assert.deepEqual(calculatePhase(storedArc('won')), { phase: 'resolution', label: 'Resolution', messageCount: 0, messageRatio: 0 });
         chat.length = 320;
         assert.equal(calculatePhase(storedArc('won')).messageCount, 20);
     });
 
-    it('moves the reactivated arc to the end of storage order, so it never takes the pacing clock from a running episode', async () => {
+    it('moves the reactivated arc to the end of storage order', async () => {
         chat_metadata.story_arc.arcs = [
             { ...arc('old', 'episode', 'normal'), status: 'completed', pausedAt: null },
             { ...arc('running', 'episode', 'normal'), pausedAt: null },
         ];
         await reactivateArc('old');
         assert.deepEqual(chat_metadata.story_arc.arcs.map(a => a.id), ['running', 'old']);
-        assert.equal(selectPacingClock(chat_metadata.story_arc.arcs.filter(a => a.status === 'active')).id, 'running');
     });
 
     it('an active arc is left as it is', async () => {

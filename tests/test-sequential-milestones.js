@@ -320,8 +320,8 @@ describe('skip ownership', () => {
     });
 });
 
-describe('episodes are unaffected', () => {
-    it('completing a scene beat skips no earlier pending or locked beat and records no skip', async () => {
+describe('episodes skip earlier open beats on skip-ahead', () => {
+    it('completing a later scene beat skips earlier open beats (including locked/pending) and rolls back cleanly', async () => {
         const [episode] = storeArcs({
             id: 'epi00001-full-id',
             title: 'One Night',
@@ -338,8 +338,12 @@ describe('episodes are unaffected', () => {
             ],
         });
         await completeBeats([{ arcId: 'epi00001', beatId: 'b3', at: 5 }], [episode]);
-        assert.deepEqual(statuses(episode), ['locked', 'pending', 'completed']);
-        assert.deepEqual(episode.beats[2].completion.skipped, []);
+        assert.deepEqual(statuses(episode), ['skipped', 'skipped', 'completed']);
+        assert.deepEqual(episode.beats[2].completion.skipped, ['b1', 'b2']);
+        assert.equal(episode.status, 'completed');
+
+        reopenCompletionsFrom(5);
+        assert.deepEqual(statuses(episode), ['locked', 'active', 'pending']);
         assert.equal(episode.status, 'active');
     });
 });

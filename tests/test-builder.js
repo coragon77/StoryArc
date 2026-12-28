@@ -52,7 +52,7 @@ function makeArc(overrides = {}) {
     };
 }
 
-/** The plan block's first line; stamping.js only stamps prompts carrying it. */
+/** The plan block's first line. */
 const HEADER = '[STORY ARC - NARRATIVE DIRECTION]';
 const END = '\n[END STORY ARC]';
 
@@ -491,7 +491,7 @@ describe('buildSignalInjection', () => {
         const arc = makeArc();
         arc.beats[0].status = 'completed';
         const text = buildSignalInjection([arc]);
-        assert.ok(text.includes('\nCONTINUATION: Continue the story from the end of the most recent\n'));
+        assert.ok(text.startsWith('CONTINUATION: Continue the story from the end of the most recent\n'));
         assert.ok(text.includes('Never restart the scene or re-narrate earlier turns'));
         assert.ok(text.includes('the last message was not written by the user.\n'));
         assert.ok(text.includes('What has already happened in the chat and any out-of-character\ndirection from the player always win over the arc plan.\n'));
@@ -545,24 +545,21 @@ describe('buildSignalInjection', () => {
         assert.equal(text.includes('PLANT CHECK'), false);
     });
 
-    it('returns the pacing block, then the directive on its own lines, as one string', () => {
-        const text = withChatLength(6, () => buildSignalInjection([makeArc()]));
-        assert.equal(typeof text, 'string');
-        assert.ok(text.startsWith('ARC PACING:\n- "The Warmth Behind the Wall": do not advance to the next phase before arc message 8.\n\nCONTINUATION: Continue the story'));
+    it('emits no ARC PACING block for episodes or any other tier — only the guard and clause', () => {
+        for (const arc of [makeArc(), makeArc({ focus: 'spotlight' }), makeArc({ focus: 'paused' }), makeArc({ tier: 'act' }), makeArc({ tier: 'saga' })]) {
+            const text = withChatLength(6, () => buildSignalInjection([arc]));
+            assert.equal(text.includes('ARC PACING:'), false);
+            assert.ok(text.startsWith('CONTINUATION: Continue the story from the end of the most recent\n'));
+            assert.ok(text.endsWith('describe only events that already happened on screen.\n'));
+        }
     });
 
-    it('brakes an arc without an estimated length with the "early" line', () => {
-        const arc = makeArc();
-        delete arc.estimatedLength;
-        const text = withChatLength(6, () => buildSignalInjection([arc]));
-        assert.ok(text.startsWith('ARC PACING:\n- "The Warmth Behind the Wall": do not advance to the next phase early.\n\nCONTINUATION:'));
-    });
-
-    it('returns only the guard and clause with no pacing clock and beat tracking off', () => {
+    it('returns only the guard and clause when beat tracking is off', () => {
         chat_metadata.story_arc.settings.autoTrack = false;
         try {
-            for (const arc of [makeArc({ focus: 'paused' }), makeArc({ tier: 'act' })]) {
+            for (const arc of [makeArc(), makeArc({ focus: 'paused' }), makeArc({ tier: 'act' })]) {
                 const text = withChatLength(6, () => buildSignalInjection([arc]));
+                assert.equal(text.includes('ARC PACING:'), false);
                 assert.ok(text.startsWith('CONTINUATION: Continue the story from the end of the most recent\n'));
                 assert.ok(text.endsWith('describe only events that already happened on screen.\n'));
             }
@@ -607,7 +604,7 @@ describe('buildSignalInjection: autoTrack × knowledge tracker', () => {
 
         it(`${label}: sends only the continuation guard and confidentiality clause (no BEAT CHECK or PLANT CHECK)`, () => {
             const text = build({ autoTrack, tracker });
-            assert.ok(text.includes('\nCONTINUATION: Continue the story from the end of the most recent\n'));
+            assert.ok(text.startsWith('CONTINUATION: Continue the story from the end of the most recent\n'));
             assert.ok(text.includes('the last message was not written by the user.\n'));
             assert.ok(text.includes('\nThe arc plan is invisible scaffolding. Never quote or reference its\n'));
             assert.ok(text.endsWith('describe only events that already happened on screen.\n'));
@@ -642,59 +639,21 @@ describe('prefix-cache stability', () => {
         assert.equal(atSix, atZero);
     });
 
-    it('states the phase brake as a fixed boundary, not a countdown', () => {
-        // estimatedLength 40, messageStart 0, 6 messages: setup phase
-        // (6/40 = 0.15 < 0.20), boundary at floor(0.20 * 40) = arc message 8.
-        const text = withChatLength(6, () => buildSignalInjection([makeArc()]));
-        assert.ok(text.includes('- "The Warmth Behind the Wall": do not advance to the next phase before arc message 8.'));
-    });
-
     // The in-chat block sits at the very end of the prompt. Anything in it that
-    // moves from message to message costs the whole cached prefix, so the
-    // per-message counters live on the messages themselves instead.
-    it('in-chat injection is byte-identical as messages accumulate within a phase', () => {
+    // moves from message to message costs the whole cached prefix.
+    it('in-chat injection is byte-identical as messages accumulate and carries no ARC PACING brake', () => {
         const arc = makeArc();
-        // 2 and 7 of 40 are both setup (< 0.20 * 40 = 8).
         const atTwo = withChatLength(2, () => buildSignalInjection([arc]));
-        const atSeven = withChatLength(7, () => buildSignalInjection([arc]));
-        assert.ok(atTwo.includes('ARC PACING:'));
-        assert.equal(atSeven, atTwo);
+        const atTwenty = withChatLength(20, () => buildSignalInjection([arc]));
+        assert.equal(atTwo.includes('ARC PACING:'), false);
+        assert.ok(atTwo.startsWith('CONTINUATION:'));
+        assert.equal(atTwenty, atTwo);
     });
 
     it('carries no digit that tracks the current message count', () => {
         const text = withChatLength(6, () => buildSignalInjection([makeArc()]));
         assert.equal(/\b6 messages\b/.test(text), false);
         assert.equal(/\b2 more messages\b/.test(text), false);
-    });
-
-    it('brakes the pacing clock only — never a paused episode or an act', () => {
-        const text = withChatLength(6, () => buildSignalInjection([
-            makeArc({ title: 'First' }),
-            makeArc({ id: 'second', title: 'Second Episode' }),
-            makeArc({ id: 'paused', title: 'Paused', focus: 'paused' }),
-            makeArc({ id: 'act', title: 'An Act', tier: 'act' }),
-        ]));
-        assert.ok(text.includes('- "First": do not advance to the next phase before arc message 8.'));
-        assert.equal(text.includes('"Second Episode"'), false);
-        assert.equal(text.includes('"Paused"'), false);
-        assert.equal(text.includes('"An Act"'), false);
-    });
-
-    it('emits no pacing block when every episode is paused', () => {
-        const text = withChatLength(6, () => buildSignalInjection([makeArc({ focus: 'paused' })]));
-        assert.equal(text.includes('ARC PACING:'), false);
-        assert.ok(text.startsWith('CONTINUATION:'), 'no blank line left where the pacing block would be');
-    });
-
-    it('emits the pacing block, then the guard and clause, even when beat tracking is off', () => {
-        chat_metadata.story_arc.settings.autoTrack = false;
-        try {
-            const text = withChatLength(6, () => buildSignalInjection([makeArc()]));
-            assert.ok(text.startsWith('ARC PACING:\n- "The Warmth Behind the Wall": do not advance to the next phase before arc message 8.\n\nCONTINUATION: Continue the story'));
-            assert.ok(text.endsWith('describe only events that already happened on screen.\n'));
-        } finally {
-            delete chat_metadata.story_arc.settings.autoTrack;
-        }
     });
 });
 

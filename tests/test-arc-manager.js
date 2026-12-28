@@ -300,37 +300,24 @@ describe('describeWhatNarratorGets', () => {
         assert.ok(textOf(describeWhatNarratorGets(makeAct({ focus: 'background' }), [])).startsWith('its title only , with orders to keep it off-screen'));
     });
 
-    it('the episode that is the pacing clock says so', () => {
+    it('an episode describes its pressure and pacing rules without any pacing-clock sentence', () => {
         const episode = makeEpisode();
-        assert.equal(textOf(describeWhatNarratorGets(episode, [episode])),
-            'its premise and the current scene beat\'s pressure , with pacing rules. It is the pacing clock, so the phase brake counts its messages.');
+        assert.equal(textOf(describeWhatNarratorGets(episode)),
+            'its premise and the current scene beat\'s pressure , with pacing rules.');
     });
 
     it('an episode with world facts counts every one', () => {
         const episode = makeEpisode({ worldFacts: ['The market closes at dawn.', 'The guards take bribes.'] });
-        assert.equal(textOf(describeWhatNarratorGets(episode, [])),
+        assert.equal(textOf(describeWhatNarratorGets(episode)),
             'its premise, 2 world facts and the current scene beat\'s pressure , with pacing rules.');
     });
 
     it('an act with four world facts counts all four, normal and spotlit', () => {
         const worldFacts = ['First fact.', 'Second fact.', 'Third fact.', 'Fourth fact.'];
-        assert.equal(textOf(describeWhatNarratorGets(makeAct({ worldFacts }), [])),
+        assert.equal(textOf(describeWhatNarratorGets(makeAct({ worldFacts }))),
             'its premise, 4 world facts and the current milestone\'s pressure , as mood. No secrets, triggers or clues.');
-        assert.equal(textOf(describeWhatNarratorGets(makeAct({ worldFacts, focus: 'spotlight' }), [])),
+        assert.equal(textOf(describeWhatNarratorGets(makeAct({ worldFacts, focus: 'spotlight' }))),
             'its premise, 4 world facts and the current milestone\'s pressure to bring to a head , plus 1 secret as its phase allows, 2 triggers and 1 clue to plant. No milestone is named as a target.');
-    });
-});
-
-describe('buildManagerContent — the pacing clock in the narrator line', () => {
-    it('names the first normal episode in storage order, not the first row of the table', () => {
-        const older = makeEpisode({ id: 'ep-old', title: 'Older', createdAt: '2026-10-01T00:00:00.000Z' });
-        const newer = makeEpisode({ id: 'ep-new', title: 'Newer', createdAt: '2026-10-25T00:00:00.000Z' });
-        const arcs = [older, newer];
-        const tableView = { activeOrder: ['ep-new', 'ep-old'], expanded: new Set(['ep-old', 'ep-new']), revealed: new Set(), trackerOn: true };
-        const html = buildManagerContent(arcs, [], tableView);
-        const getsOf = id => textOf(html.split(`data-gets="${id}">`)[1].split('</p>')[0]);
-        assert.ok(getsOf('ep-old').endsWith('It is the pacing clock, so the phase brake counts its messages.'), getsOf('ep-old'));
-        assert.equal(getsOf('ep-new').includes('pacing clock'), false);
     });
 });
 

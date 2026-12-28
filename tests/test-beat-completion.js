@@ -81,19 +81,57 @@ describe('completeBeats — rules', () => {
         assert.equal(arc.lastFulfilledAt, 5);
     });
 
-    it('ignores pending, locked and unknown beats, unknown arcs and arcs that are not active', async () => {
-        const [arc, finished] = storeArcs(episode(), { ...act(), status: 'completed' });
+    it('ignores locked, completed, skipped and unknown beats, unknown arcs and arcs that are not active', async () => {
+        const epi = episode();
+        epi.beats.push(
+            { id: 'b_done', intention: 'done', status: 'completed', unlockAfter: [], optional: false },
+            { id: 'b_skip', intention: 'skip', status: 'skipped', unlockAfter: [], optional: false },
+        );
+        const [arc, finished] = storeArcs(epi, { ...act(), status: 'completed' });
         const result = await completeBeats([
-            { arcId: 'epi00001', beatId: 'b3', at: 5 },
             { arcId: 'epi00001', beatId: 'b2', at: 5 },
+            { arcId: 'epi00001', beatId: 'b_done', at: 5 },
+            { arcId: 'epi00001', beatId: 'b_skip', at: 5 },
             { arcId: 'epi00001', beatId: 'ghost', at: 5 },
             { arcId: 'zzz99999', beatId: 'b1', at: 5 },
             { arcId: 'act00001', beatId: 'm1', at: 5 },
         ], [arc, finished]);
         assert.deepEqual(result, { updated: false, completedBeats: [] });
-        assert.deepEqual(statuses(arc), ['active', 'locked', 'pending', 'pending']);
+        assert.deepEqual(statuses(arc), ['active', 'locked', 'pending', 'pending', 'completed', 'skipped']);
         assert.deepEqual(statuses(finished), ['active', 'active', 'active']);
         assert.equal(arc.lastFulfilledAt, 2);
+    });
+
+    it('completes a later pending beat in an episode, skipping earlier open beats and leaving 0 active beats for linger', async () => {
+        const epi = episode();
+        epi.beats = [
+            { id: 'b1', intention: 'first', status: 'active', unlockAfter: [], optional: false },
+            { id: 'b2', intention: 'optional side beat', status: 'pending', unlockAfter: [], optional: true },
+            { id: 'b3', intention: 'third', status: 'pending', unlockAfter: [], optional: false },
+            { id: 'b4', intention: 'fourth', status: 'pending', unlockAfter: [], optional: false },
+        ];
+        const [arc] = storeArcs(epi);
+        const result = await completeBeats([{ arcId: 'epi00001', beatId: 'b3', at: 5 }], [arc]);
+        assert.deepEqual(result, { updated: true, completedBeats: ['b3'] });
+        assert.deepEqual(statuses(arc), ['skipped', 'skipped', 'completed', 'pending']);
+        assert.deepEqual(arc.beats[2].completion.skipped, ['b1', 'b2']);
+        assert.equal(arc.status, 'active');
+
+        // Next user turn promotes b4 (after the 1-turn linger).
+        const promoted = await promoteNextBeats([arc]);
+        assert.equal(promoted, true);
+        assert.deepEqual(statuses(arc), ['skipped', 'skipped', 'completed', 'active']);
+    });
+
+    it('auto-completes an episode when jumping straight to the last non-optional beat (skipping earlier open and locked beats)', async () => {
+        const [arc] = storeArcs(episode());
+        // episode() has b1 active, b2 locked(b1), b3 pending (last required), b4 pending (optional).
+        const result = await completeBeats([{ arcId: 'epi00001', beatId: 'b3', at: 5 }], [arc]);
+        assert.deepEqual(result, { updated: true, completedBeats: ['b3'] });
+        assert.deepEqual(statuses(arc), ['skipped', 'skipped', 'completed', 'pending']);
+        assert.deepEqual(arc.beats[2].completion.skipped, ['b1', 'b2']);
+        assert.equal(arc.beats[2].completion.arcCompleted, true);
+        assert.equal(arc.status, 'completed');
     });
 
     it('takes one completion per arc per message, the first in the list', async () => {
@@ -350,6 +388,54 @@ describe('reopenCompletionsFrom — what reopening undoes', () => {
         assert.equal(arc.lastFulfilledAt, 2);
     });
 
+    it('restores skipped episode beats on rollback with strictly one active beat (earliest open unlocked)', async () => {
+        const epi = episode();
+        epi.beats = [
+            { id: 'b1', intention: 'first', status: 'active', unlockAfter: [], optional: false },
+            { id: 'b2', intention: 'second', status: 'pending', unlockAfter: [], optional: true },
+            { id: 'b3', intention: 'third', status: 'pending', unlockAfter: [], optional: false },
+            { id: 'b4', intention: 'fourth', status: 'pending', unlockAfter: [], optional: false },
+        ];
+        const [arc] = storeArcs(epi);
+        await completeBeats([{ arcId: 'epi00001', beatId: 'b3', at: 5 }], [arc]);
+        await promoteNextBeats([arc]);
+        assert.deepEqual(statuses(arc), ['skipped', 'skipped', 'completed', 'active']);
+
+        assert.equal(reopenCompletionsFrom(5), true);
+        assert.deepEqual(statuses(arc), ['active', 'pending', 'pending', 'pending']);
+        assert.equal(arc.beats.filter(beat => beat.status === 'active').length, 1);
+    });
+
+    it('re-locks a skipped episode beat whose prerequisite is not completed when rolling back', async () => {
+        // b1 active, b2 locked (unlockAfter: ['b1']), b3 pending, b4 optional
+        const [arc] = storeArcs(episode());
+        await completeBeats([{ arcId: 'epi00001', beatId: 'b3', at: 5 }], [arc]);
+        assert.equal(arc.status, 'completed');
+        assert.deepEqual(statuses(arc), ['skipped', 'skipped', 'completed', 'pending']);
+
+        assert.equal(reopenCompletionsFrom(5), true);
+        assert.equal(arc.status, 'active');
+        assert.deepEqual(statuses(arc), ['active', 'locked', 'pending', 'pending']);
+        assert.equal(arc.beats.filter(beat => beat.status === 'active').length, 1);
+    });
+
+    it('activates the reopened episode beat on rollback when earlier beats are locked or already completed', async () => {
+        const epi = episode();
+        epi.beats = [
+            { id: 'b1', intention: 'first', status: 'completed', unlockAfter: [], optional: false },
+            { id: 'b2', intention: 'second', status: 'locked', unlockAfter: ['b9'], optional: false },
+            { id: 'b3', intention: 'third', status: 'pending', unlockAfter: [], optional: false },
+            { id: 'b4', intention: 'fourth', status: 'pending', unlockAfter: [], optional: false },
+        ];
+        const [arc] = storeArcs(epi);
+        await completeBeats([{ arcId: 'epi00001', beatId: 'b3', at: 5 }], [arc]);
+        assert.deepEqual(statuses(arc), ['completed', 'skipped', 'completed', 'pending']);
+
+        assert.equal(reopenCompletionsAt(5).length, 1);
+        assert.deepEqual(statuses(arc), ['completed', 'locked', 'active', 'pending']);
+        assert.equal(arc.beats.filter(beat => beat.status === 'active').length, 1);
+    });
+
     it('makes a completed episode active again and clears readyToClose on an act', async () => {
         const epi = episode();
         epi.beats[0].status = 'completed';
@@ -530,6 +616,38 @@ describe('setBeatStatusByHand — a beat marked done in the Arc Manager', () => 
         assert.equal(stored.beats[0].status, 'pending');
         assert.equal(stored.beats[1].status, 'pending');
         assert.equal(stored.lastFulfilledAt, 7);
+    });
+
+    it('completing a later episode beat by hand skips earlier open beats, and un-completing keeps at most one active beat', async () => {
+        const epi = episode();
+        epi.beats = [
+            { id: 'b1', intention: 'first', status: 'active', unlockAfter: [], optional: false },
+            { id: 'b2', intention: 'second', status: 'pending', unlockAfter: [], optional: false },
+            { id: 'b3', intention: 'third', status: 'pending', unlockAfter: [], optional: false },
+            { id: 'b4', intention: 'fourth', status: 'pending', unlockAfter: [], optional: false },
+        ];
+        storeArcs(epi);
+        await setBeatStatusByHand('epi00001-full-id', 'b3', 'completed');
+        let stored = chat_metadata.story_arc.arcs[0];
+        assert.deepEqual(statuses(stored), ['skipped', 'skipped', 'completed', 'pending']);
+        assert.deepEqual(stored.beats[2].completion, { byHand: true, skipped: ['b1', 'b2'] });
+
+        // Simulate next turn promoting b4, then un-completing b3 to pending: b1 becomes active, b4 demoted.
+        await promoteNextBeats([stored]);
+        assert.deepEqual(statuses(stored), ['skipped', 'skipped', 'completed', 'active']);
+
+        await setBeatStatusByHand('epi00001-full-id', 'b3', 'pending');
+        stored = chat_metadata.story_arc.arcs[0];
+        assert.deepEqual(statuses(stored), ['active', 'pending', 'pending', 'pending']);
+        assert.equal(stored.beats.filter(beat => beat.status === 'active').length, 1);
+
+        // Complete b3 again, then un-complete by setting b3 directly to active: b1/b2 restore to pending, b3 stays the sole active beat.
+        await setBeatStatusByHand('epi00001-full-id', 'b3', 'completed');
+        await promoteNextBeats([chat_metadata.story_arc.arcs[0]]);
+        await setBeatStatusByHand('epi00001-full-id', 'b3', 'active');
+        stored = chat_metadata.story_arc.arcs[0];
+        assert.deepEqual(statuses(stored), ['pending', 'pending', 'active', 'pending']);
+        assert.equal(stored.beats.filter(beat => beat.status === 'active').length, 1);
     });
 
     it('a rollback of an earlier recognised completion keeps the hand completion counting', async () => {

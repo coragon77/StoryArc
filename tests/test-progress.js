@@ -77,22 +77,14 @@ describe('renderProgressDisplay — card content', () => {
 });
 
 describe('renderProgressDisplay — pacing line', () => {
-    it('shows the messages left while the message clock holds the phase back', () => {
-        // Chat length 2 of 20: setup ends at message floor(0.2 × 20) = 4, so 2 are left.
+    it('shows no message-gap line for an episode: its phase follows its beats, not the message count', () => {
+        // Chat length 2 of 20: even with an early message count, no "~N messages to the next phase" line is shown.
         const html = withChatLength(2, () => renderProgressDisplay([episode(1)]));
 
-        assert.equal(textOf(html), 'The Heist Episode · Setup 1/4 done ~2 messages to the next phase');
+        assert.equal(textOf(html), 'The Heist Episode · Setup 1/4 done');
     });
 
-    it('shows no pacing line when the beats hold the phase back', () => {
-        // Chat length 10 is past the setup boundary at 4; no beat past setup is reached, which keeps it in setup.
-        const html = withChatLength(10, () => renderProgressDisplay([episode(0)]));
-
-        assert.equal(textOf(html), 'The Heist Episode · Setup 0/4 done');
-    });
-
-    it('shows no pacing line in resolution, even with messages left in it', () => {
-        // Chat length 19 of 20 is resolution with 1 message to the boundary; there is no next phase.
+    it('shows no pacing line in resolution', () => {
         // The last beat was fulfilled at message 18, so the arc is not stalled.
         const html = withChatLength(19, () => renderProgressDisplay([episode(4, { lastFulfilledAt: 18 })]));
 

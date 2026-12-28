@@ -118,14 +118,17 @@ describe('the record of the last send', () => {
         injectStoryArcPrompts();
     });
 
-    it('keeps the texts as set, where they sat, the stamp and the reply it belongs to', () => {
-        onChatCompletionPromptReady({ chat: outgoingRequest(), dryRun: false });
+    it('keeps the texts as set, where they sat, and the reply it belongs to (without stamping messages)', () => {
+        const outgoing = outgoingRequest();
+        onChatCompletionPromptReady({ chat: outgoing, dryRun: false });
 
         const lastSent = chat_metadata.story_arc.lastSent;
         assert.equal(lastSent.replyIndex, 2);
         assert.equal(lastSent.newestMessageIndex, 1);
         assert.equal(lastSent.type, 'normal');
-        assert.equal(lastSent.stamp, '[Arc: message 2 of ~60]');
+        assert.equal('stamp' in lastSent, false);
+        assert.equal('stampMessageIndex' in lastSent, false);
+        assert.equal(outgoing[3].content, chat[1].mes, 'user message is not stamped');
         assert.deepEqual(lastSent.parts.map(({ key, position, depth }) => [key, position, depth]), [
             ['story_arc_plan', IN_PROMPT, 0],
             ['story_arc_knowledge', IN_CHAT, 1],
@@ -171,14 +174,13 @@ describe('the record of the last send', () => {
         assert.equal(chat_metadata.story_arc.lastSent, undefined);
     });
 
-    it('keeps a request that carries only the knowledge block, without a stamp', () => {
+    it('keeps a request that carries only the knowledge block', () => {
         chat_metadata.story_arc.arcs = [];
         injectStoryArcPrompts();
 
         onChatCompletionPromptReady({ chat: outgoingRequest(), dryRun: false });
 
         const lastSent = chat_metadata.story_arc.lastSent;
-        assert.equal(lastSent.stamp, null);
         assert.equal(lastSent.parts[0].text, '');
         assert.ok(lastSent.parts[1].text.includes('Ellie is Dice'));
     });
@@ -186,19 +188,6 @@ describe('the record of the last send', () => {
     it('is not taken when a deletion sets the prompts again', async () => {
         await onMessageDeleted(1);
         assert.equal(chat_metadata.story_arc.lastSent, undefined);
-    });
-
-    it('puts the stamp on the player\'s message it came from when a narrator message is the newest', () => {
-        chat.push({ is_user: false, is_system: false, name: 'Noor', mes: 'The crane groans overhead.' });
-        injectStoryArcPrompts();
-
-        onChatCompletionPromptReady({ chat: [...outgoingRequest(), { role: 'assistant', content: chat[2].mes }], dryRun: false });
-
-        const lastSent = chat_metadata.story_arc.lastSent;
-        assert.equal(lastSent.replyIndex, 3);
-        assert.equal(lastSent.newestMessageIndex, 2);
-        assert.equal(lastSent.stampMessageIndex, 1);
-        assert.equal(lastSent.stamp, '[Arc: message 2 of ~60]');
     });
 
     it('is dropped on a branch that does not reach its reply, kept while the reply is in the chat', () => {

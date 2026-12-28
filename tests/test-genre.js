@@ -137,7 +137,7 @@ describe('the genre steers generation only (ADR-0004 amendment 2026-11-09)', () 
 
     it('an episode goes from its phase line straight to the premise', () => {
         const text = buildInjection([makeArc({ tier: 'episode', estimatedLength: 20 })]);
-        assert.ok(text.includes('[Phase: Setup | Pacing: Do not rush]\n\nPREMISE: The party joins the guild.'));
+        assert.ok(text.includes('[Phase: Development | Pacing: Do not rush]\n\nPREMISE: The party joins the guild.'));
     });
 
     it('no section of any tier or focus carries the genre', () => {

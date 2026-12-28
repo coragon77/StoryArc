@@ -1,7 +1,7 @@
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildInjection, buildSignalInjection } from '../lib/injection/builder.js';
-import { selectPacingClock, pauseArc, resumeArc } from '../lib/injection/clock.js';
+import { pauseArc, resumeArc } from '../lib/injection/clock.js';
 import { migrateArc } from '../lib/core/settings.js';
 import { mergeReplan } from '../lib/planning/replan.js';
 import { chat, chat_metadata } from './mocks/st-mocks.js';
@@ -108,33 +108,26 @@ describe('background — no beat check and no plant check', () => {
     });
 });
 
-describe('background — pacing clock', () => {
-    it('is never the pacing clock, even when nothing else qualifies', () => {
-        assert.equal(selectPacingClock([makeSaga()]), undefined);
-        assert.equal(selectPacingClock([makeSaga({ tier: 'episode' })]), undefined);
+describe('background — resuming from paused', () => {
+    beforeEach(() => {
+        chat.length = 0;
+        chat_metadata.story_arc = {
+            version: 1,
+            arcs: [makeSaga({ focus: 'normal', messageStart: 50, lastFulfilledAt: 60 })],
+            settings: {},
+        };
     });
 
-    describe('resuming a paused arc into background', () => {
-        beforeEach(() => {
-            chat.length = 0;
-            chat_metadata.story_arc = {
-                version: 1,
-                arcs: [makeSaga({ focus: 'normal', messageStart: 50, lastFulfilledAt: 60 })],
-                settings: {},
-            };
-        });
-
-        it('shifts messageStart and lastFulfilledAt by the paused span', async () => {
-            chat.length = 100;
-            await pauseArc('nest0001-full-id');
-            chat.length = 140;
-            await resumeArc('nest0001-full-id', 'background');
-            const stored = chat_metadata.story_arc.arcs[0];
-            assert.equal(stored.focus, 'background');
-            assert.equal(stored.pausedAt, null);
-            assert.equal(stored.messageStart, 90);
-            assert.equal(stored.lastFulfilledAt, 100);
-        });
+    it('shifts messageStart and lastFulfilledAt by the paused span', async () => {
+        chat.length = 100;
+        await pauseArc('nest0001-full-id');
+        chat.length = 140;
+        await resumeArc('nest0001-full-id', 'background');
+        const stored = chat_metadata.story_arc.arcs[0];
+        assert.equal(stored.focus, 'background');
+        assert.equal(stored.pausedAt, null);
+        assert.equal(stored.messageStart, 90);
+        assert.equal(stored.lastFulfilledAt, 100);
     });
 });
 

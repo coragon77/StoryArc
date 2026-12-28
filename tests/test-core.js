@@ -20,29 +20,23 @@ describe('core/constants', () => {
     });
 });
 
-describe('ARC_PHASES — phase and label per message ratio', () => {
-    // Every beat completed puts the beat phase at resolution, so the message
-    // ratio alone decides the phase. estimatedLength 100 makes the message
-    // count the ratio in percent.
-    function phaseAtMessage(messageCount) {
+describe('ARC_PHASES — phase and label', () => {
+    function phaseOfBeat(phase) {
         const arc = createDefaultArc({
             messageStart: 0,
             estimatedLength: 100,
-            beats: [{ id: 'b1', status: 'completed', optional: false }],
+            beats: [{ id: 'b1', status: 'active', phase, optional: false }],
         });
-        chat.length = 0;
-        for (let i = 0; i < messageCount; i++) chat.push({});
-        const { phase, label } = calculatePhase(arc);
-        chat.length = 0;
-        return { phase, label };
+        const result = calculatePhase(arc);
+        return { phase: result.phase, label: result.label };
     }
 
     it('names each of the five phases with its label', () => {
-        assert.deepEqual(phaseAtMessage(10), { phase: 'setup', label: 'Setup' });
-        assert.deepEqual(phaseAtMessage(30), { phase: 'development', label: 'Development' });
-        assert.deepEqual(phaseAtMessage(60), { phase: 'escalation', label: 'Escalation' });
-        assert.deepEqual(phaseAtMessage(80), { phase: 'climax', label: 'Climax' });
-        assert.deepEqual(phaseAtMessage(95), { phase: 'resolution', label: 'Resolution' });
+        assert.deepEqual(phaseOfBeat('setup'), { phase: 'setup', label: 'Setup' });
+        assert.deepEqual(phaseOfBeat('development'), { phase: 'development', label: 'Development' });
+        assert.deepEqual(phaseOfBeat('escalation'), { phase: 'escalation', label: 'Escalation' });
+        assert.deepEqual(phaseOfBeat('climax'), { phase: 'climax', label: 'Climax' });
+        assert.deepEqual(phaseOfBeat('resolution'), { phase: 'resolution', label: 'Resolution' });
     });
 });
 

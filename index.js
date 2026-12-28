@@ -14,7 +14,6 @@ import {
 import { loadSettings, isEnabled, ensureChatState } from './lib/core/settings.js';
 import { getArcs, getActiveArcs } from './lib/planning/storage.js';
 import { listStoryArcPrompts, noteGenerationType, saveLastSent, dropLastSentPastEnd } from './lib/injection/narrator-prompts.js';
-import { stampPromptMessages } from './lib/injection/stamping.js';
 import { watchAfterReply, rollBackWatcherFrom, watchAfterSwipe, watchAfterEdit } from './lib/knowledge/reply-watcher.js';
 import { maybeRunMemoryBatch } from './lib/knowledge/memory-batch.js';
 import { parseSignals, stripSignalsFromMessage, processSignalResults, flushPendingMarks, dropPendingMarksFrom, scrubArcInternals, promoteNextBeats } from './lib/injection/signals.js';
@@ -54,15 +53,13 @@ export function injectStoryArcPrompts() {
 }
 
 /**
- * Last stop before the request goes out: stamp user messages with arc counters,
- * then record what Story Arc sent for the sent-view popup.
+ * Last stop before the request goes out: record what Story Arc sent for the
+ * sent-view popup.
  * Exported for tests.
  * @param {{ chat: Array<object>, dryRun: boolean }} eventData
  */
 export function onChatCompletionPromptReady(eventData) {
     if (eventData?.dryRun || !isEnabled()) return;
-    const arcs = getActiveArcs();
-    if (arcs.length) stampPromptMessages(eventData.chat, arcs);
     saveLastSent(eventData.chat);
 }
 
