@@ -55,9 +55,8 @@ const BUILT_IN = {
     'ask-questions.txt': 'ASK {{USER_DIRECTION}}',
     'generate-arc.txt': 'OUTLINE {{PHASE1_ANALYSIS}}',
     'check-plan.txt': 'CHECK {{SECRETS}}',
-    'extract-knowledge.txt': 'EXTRACT {{MESSAGES}}',
-    'find-appearance.txt': 'FIND {{CHARACTER}}',
-    'seed-state.txt': 'SEED {{CHARACTER}}',
+    'watch-reply.txt': 'WATCH {{MESSAGES}}',
+    'update-memory.txt': 'UPDATE {{MESSAGES}}',
 };
 
 const fake = createFakeDom();
@@ -71,9 +70,21 @@ function promptsHandlers() {
     return fake.handlers.filter(bound => bound.namespaces.includes('storyArcPrompts'));
 }
 
-/** Long enough for showPromptsPopup's wait before it binds the controls. */
-async function settle() {
-    await new Promise(resolve => setTimeout(resolve, 80));
+/**
+ * Poll until `condition()` returns truthy, instead of racing a fixed sleep
+ * against cold template fetches plus showPromptsPopup's 50ms open delay.
+ * @param {() => unknown} condition
+ * @param {string} description
+ * @param {number} [timeoutMs=2000]
+ */
+async function waitFor(condition, description, timeoutMs = 2000) {
+    const deadline = Date.now() + timeoutMs;
+    while (!condition()) {
+        if (Date.now() >= deadline) {
+            throw new Error(`Timed out after ${timeoutMs}ms waiting for ${description}`);
+        }
+        await new Promise(resolve => setTimeout(resolve, 10));
+    }
 }
 
 before(async () => {
@@ -104,7 +115,7 @@ afterEach(async () => {
     for (const popup of mockPopups) {
         if (popup.completedWith === undefined) popup.complete(0);
     }
-    await settle();
+    await waitFor(() => promptsHandlers().length === 0, 'Prompts popup controls to unbind');
     mockPopupState.holdOpen = false;
     globalThis.fetch = originalFetch;
     delete extension_settings.story_arc;
@@ -114,7 +125,7 @@ afterEach(async () => {
 describe('opening the Prompts popup', () => {
     it('puts the focus on the selected prompt row, not on the scrolling list', async () => {
         const opening = showPromptsPopup();
-        await settle();
+        await waitFor(() => promptsHandlers().length > 0, 'Prompts popup controls to bind');
 
         assert.deepEqual(fake.focusedSelectors, ['.pp-row[aria-current="true"]']);
 
@@ -123,9 +134,13 @@ describe('opening the Prompts popup', () => {
     });
 
     it('a failure while the popup is open is reported, unbinds its controls, and the button opens it again', async () => {
-        Popup.prototype.show = () => new Promise((resolve, reject) => setTimeout(() => reject(new Error('the popup broke')), 100));
+        let rejectPopup;
+        Popup.prototype.show = () => new Promise((_, reject) => { rejectPopup = reject; });
 
-        await showPromptsPopup();
+        const failing = showPromptsPopup();
+        await waitFor(() => promptsHandlers().length > 0, 'Prompts popup controls to bind');
+        rejectPopup(new Error('the popup broke'));
+        await failing;
 
         assert.equal(promptsHandlers().length, 0);
         assert.equal(toastrErrors.length, 1);
@@ -133,7 +148,7 @@ describe('opening the Prompts popup', () => {
 
         Popup.prototype.show = originalShow;
         const opening = showPromptsPopup();
-        await settle();
+        await waitFor(() => promptsHandlers().length > 0, 'Prompts popup controls to rebind');
 
         assert.equal(mockPopups.length, 2);
         assert.ok(promptsHandlers().length > 0);
