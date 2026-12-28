@@ -67,8 +67,7 @@ StoryArc/
 │   ├── injection/
 │   │   ├── builder.js          # Every prompt section per arc by (tier, focus), budget trim, signals block
 │   │   ├── narrator-prompts.js # What goes to the narrator, in one list; the record of the last send
-│   │   ├── clock.js            # Pacing clock selection, pauseArc/resumeArc
-│   │   ├── stamping.js         # Per-message arc counters on the outgoing prompt
+│   │   ├── clock.js            # Arc focus lifecycle (pauseArc/resumeArc/spotlightArc/reactivateArc), stall count start
 │   │   ├── pacing.js           # Phase calculation + directives
 │   │   └── signals.js          # ARC_SIGNAL parsing + processing (PLANTED/FIRED; ignores COMPLETE)
 │   ├── knowledge/

@@ -1,7 +1,7 @@
 # Code Index
 
 - **Coverage:** `index.js`, `lib/`, `prompts/`, `tests/`, `style.css`, `manifest.json`
-- **Last Updated:** 2026-12-04
+- **Last Updated:** 2026-12-28
 
 File structure and module dependencies (updated for the 2026-11-30 lean rewrite; see `docs/plans/2026-11-30-rewrite-design.md`). For quick reference, see [AGENTS.md](../../AGENTS.md). For system design, see [architecture.md](./architecture.md).
 
@@ -18,16 +18,22 @@ StoryArc/
 │   ├── analyze-context.txt     # Phase 1 prompt: analyze harvested context into story state;
 │   │                           #   explains the [BEING RE-PLANNED] mark on existing arcs
 │   ├── ask-questions.txt       # Wizard question call: 0-5 questions about the author's
-│   │                           #   intent the direction leaves open (including PC agency)
+│   │                           #   intent the direction leaves open (including PC agency;
+│   │                           #   receives {{PLAYER_CHARACTER_BLOCK}})
 │   ├── generate-arc.txt        # Phase 2 prompt: produce JSON arc plan from analysis;
 │   │                           #   asks for pressure + fulfillment (one on-screen moment,
-│   │                           #   no weak or-escapes, PC agency), {{TIER_BLOCK}},
+│   │                           #   no weak or-escapes, event-anchored/outcome-neutral PC
+│   │                           #   agency in Rules 2-3, empty unlockAfter on episodes),
+│   │                           #   {{PLAYER_CHARACTER_BLOCK}}, {{TIER_BLOCK}},
 │   │                           #   {{ARC_SO_FAR}} (with OOC player notes on re-plan),
-│   │                           #   {{CAST_BLOCK}}, and enabled arc directives
+│   │                           #   {{CAST_BLOCK}}, {{CREATIVE_SEEDS_BLOCK}}, and enabled
+│   │                           #   arc directives
 │   ├── check-plan.txt          # Phase 3 prompt: narrow 4-job plan check — (1) revealed
 │   │                           #   secrets on re-plan, (2) give-away rewrites on pressures
-│   │                           #   and trigger actions, (3) one-moment / process-milestone
-│   │                           #   fulfillment rewrites, (4) trigger gates (ADR-0006)
+│   │                           #   and trigger actions, (3) one-moment / process-milestone /
+│   │                           #   world-anchored fulfillment rewrites (reads {{PLAYER_CHARACTER}}
+│   │                           #   in PUBLIC CONTEXT; no unrequested PC choice/feeling/surrender),
+│   │                           #   (4) trigger gates (ADR-0006)
 │   ├── watch-reply.txt         # Process A (per-reply watcher): present characters,
 │   │                           #   quote-verified beat fulfillments (honoring flexibility),
 │   │                           #   quote-verified revealed secrets, conditional planted
@@ -109,6 +115,11 @@ StoryArc/
 │   │   │                       #   formatCastBlock(cast, 'outline'|'checklist') fills
 │   │   │                       #   {{CAST_BLOCK}} and {{CAST_CHECKLIST}} in Phase 2
 │   │   │                       #   (#44): cast, taken names, two rules; '' for no cast;
+│   │   │                       #   formatPlayerCharacterBlock(persona) fills
+│   │   │                       #   {{PLAYER_CHARACTER_BLOCK}} in Questions and Phase 2
+│   │   │                       #   (#114; '' for empty/default "User"), and
+│   │   │                       #   formatPlayerCharacterIdentifier(persona) fills
+│   │   │                       #   {{PLAYER_CHARACTER}} in Plan Check PUBLIC CONTEXT;
 │   │   │                       #   passes { tier } into validateArcPlan; on re-plan
 │   │   │                       #   merges with mergeReplan(reviseArc, arc), then
 │   │   │                       #   runPlanCheck(arc, analysis, replanStory, thread, names,
@@ -160,9 +171,10 @@ StoryArc/
 │   │   │                       #   preset directives into Phase 2;
 │   │   │                       #   callbacks report steps and streamed chars;
 │   │   │                       #   buildTierBlock(tier) → {{TIER_BLOCK}}: "== TIER: … =="
-│   │   │                       #   with beat kind, beat count, length band and the
-│   │   │                       #   milestone rules (a fulfillment is one on-screen
-│   │   │                       #   moment), all from TIER_TABLE;
+│   │   │                       #   with beat kind, beat count, length band, empty
+│   │   │                       #   unlockAfter on episodes (#111), and the milestone rules
+│   │   │                       #   (one on-screen moment, world/NPC-anchored
+│   │   │                       #   TAKEN_HOLD_EXAMPLE #114), all from TIER_TABLE;
 │   │   │                       #   buildArcSoFar(arc, tier) → {{ARC_SO_FAR}} on re-plan: current
 │   │   │                       #   premise + "write a premise for the arc as it stands
 │   │   │                       #   now" (following every ruling, listed as binding,
@@ -232,15 +244,17 @@ StoryArc/
 │   │   │                       #   drops any completion record (hand toggle and
 │   │   │                       #   completeBeats)
 │   │   ├── beat-completion.js  # Beat completion by recognition and its rollback
-│   │   │                       #   (ADR-0008): completeBeats(completions, arcs) — the
-│   │   │                       #   rules both paths share (in-prompt marker, knowledge
-│   │   │                       #   extraction): active arc and beat only, one per arc
+│   │   │                       #   (ADR-0008, generalized across all tiers in #111):
+│   │   │                       #   completeBeats(completions, arcs) — the rules both
+│   │   │                       #   paths share: active arc and open unlocked beat
+│   │   │                       #   (active or pending; locked excluded), one per arc
 │   │   │                       #   per message, lastFulfilledAt, unlocks, arc
-│   │   │                       #   completion, no promotion; skipEarlierMilestones()
-│   │   │                       #   — act/saga: earlier open milestones become skipped
-│   │   │                       #   (ADR-0010); records beat.completion
-│   │   │                       #   { at, messageId?, unlocked, skipped, arcCompleted,
-│   │   │                       #   lastFulfilledBefore } (message id read, never given);
+│   │   │                       #   completion / readyToClose, no promotion;
+│   │   │                       #   skipEarlierBeats() — all tiers: earlier open beats
+│   │   │                       #   become skipped (ADR-0010, #111; leaves no active
+│   │   │                       #   beat in an episode for the 1-turn linger); records
+│   │   │                       #   beat.completion { at, messageId?, unlocked, skipped,
+│   │   │                       #   arcCompleted, lastFulfilledBefore };
 │   │   │                       #   reopenCompletionsFrom(firstGoneIndex) — delete,
 │   │   │                       #   swipe, branch load; records follow their message id;
 │   │   │                       #   reopenCompletionsAt(messageIndex) — edit;
@@ -249,8 +263,10 @@ StoryArc/
 │   │   │                       #   lastFulfilledAt (raises the records' floor) and
 │   │   │                       #   skips like a recognised one, record { byHand,
 │   │   │                       #   skipped } no rollback reopens; inOrderOfMessages();
-│   │   │                       #   restoreSkippedMilestones() — a skip another
-│   │   │                       #   standing completion lists stays;
+│   │   │                       #   restoreSkippedBeats() — a skip another standing
+│   │   │                       #   completion lists stays; episode rollback preserves
+│   │   │                       #   the single-active-beat invariant and re-locks beats
+│   │   │                       #   with unmet unlockAfter;
 │   │   │                       #   reopenCompletion() undoes unlocks, promotions, skips
 │   │   │                       #   and arc completion; restoreLastFulfilledAt();
 │   │   │                       #   removeRulingsFrom(firstGoneIndex) — delete, branch
@@ -290,17 +306,10 @@ StoryArc/
 │   │   │                       #   one section per arc (private builders below), spotlight first,
 │   │   │                       #   then normal episodes, then the rest; respects token
 │   │   │                       #   budget. buildSignalInjection(arcs) — separate injection
-│   │   │                       #   (IN_CHAT depth 0): ARC PACING phase brake for the
-│   │   │                       #   pacing clock (clock.js) always,
-│   │   │                       #   continuation guard + confidentiality always,
-│   │   │                       #   PLANT CHECK with autoTrack on, BEAT CHECK with
-│   │   │                       #   autoTrack on and the knowledge tracker off, and
-│   │   │                       #   only while a beat is active (ADR-0008).
-│   │   │                       #   Every line here must be byte-identical from message
-│   │   │                       #   to message within a phase — the block sits at the end
-│   │   │                       #   of the prompt and any churn costs the whole cached
-│   │   │                       #   prefix. The per-message counters live on the messages
-│   │   │                       #   themselves (stamping.js).
+│   │   │                       #   (IN_CHAT depth 0): continuation guard + confidentiality
+│   │   │                       #   clause (no ARC PACING brake, no BEAT/PLANT CHECK; #111).
+│   │   │                       #   Every line here is byte-identical from message to
+│   │   │                       #   message to preserve provider prefix caching.
 │   │   │                       #   Sections are assembled guardrails-first with the
 │   │   │                       #   content lists last (secrets, triggers, foreshadowing),
 │   │   │                       #   and trimToBudget() drops whole trailing lines plus
@@ -323,7 +332,7 @@ StoryArc/
 │   │   │                       #   + "pending, not being pursued right now";
 │   │   │                       #   buildBackgroundSection(arc) — act/saga: title under
 │   │   │                       #   BACKGROUND: + "Runs off-screen…" sentence; no
-│   │   │                       #   premise, no pressures (beats stay in the beat check);
+│   │   │                       #   premise, no pressures (milestones stay recognisable);
 │   │   │                       #   buildMilestoneSection(arc, pressures?) — act/saga:
 │   │   │                       #   === ACT/SAGA: header, premise, every world
 │   │   │                       #   fact, the current milestone's pressure
@@ -333,57 +342,39 @@ StoryArc/
 │   │   │                       #   current milestone prints no block), gated
 │   │   │                       #   secrets/triggers/foreshadowing; no
 │   │   │                       #   pacing rules, no phase line;
-│   │   │                       #   buildSpotlightSection(arc) — episode → episode section;
+│   │   │                       #   buildSpotlightSection(arc) — episode → episode section
+│   │   │                       #   (ordered first in sectionRank);
 │   │   │                       #   act/saga → milestone section under BRING TO A HEAD
 │   │   │                       #   + one trailer sentence, no milestone named;
-│   │   │                       #   buildSignalDirective(arcs) — continuation guard,
-│   │   │                       #   confidentiality clause, BEAT CHECK (tracker off
-│   │   │                       #   only) listing every active beat (all unfulfilled
-│   │   │                       #   milestones on an act/saga); paused arcs get no
-│   │   │                       #   recognition lines; autoTrack gates both checks;
-│   │   │                       #   PLANT CHECK with :PLANTED / :FIRED lines for the
-│   │   │                       #   clues and triggers the arc's section shows
-│   │   │                       #   (showsPlanLists(arc) decides which arcs show them)
-│   │   ├── clock.js            # selectPacingClock(arcs) — spotlit episode, else first
-│   │   │                       #   normal episode; never paused, never act/saga; feeds
-│   │   │                       #   stamping.js;
-│   │   │                       #   pauseArc(id) freezes the clock (pausedAt = chat.length);
+│   │   │                       #   buildSignalDirective(arcs) — continuation guard and
+│   │   │                       #   confidentiality clause
+│   │   ├── clock.js            # Arc focus lifecycle and message-count bookkeeping:
+│   │   │                       #   pauseArc(id) freezes counters (pausedAt = chat.length);
 │   │   │                       #   resumeArc(id, focus) shifts messageStart/lastFulfilledAt
 │   │   │                       #   by the paused span, replannedAt/reactivatedAt/spotlitAt
-│   │   │                       #   by the pause after the stamp; no-op on the clock if
+│   │   │                       #   by the pause after the stamp; no-op on counters if
 │   │   │                       #   never paused;
 │   │   │                       #   spotlightArc(id) — one arc in the spotlight, the
 │   │   │                       #   previous spotlit arc goes back to normal; stamps
 │   │   │                       #   spotlitAt (stall count restarts);
 │   │   │                       #   reactivateArc(id) — past arc active again in normal
-│   │   │                       #   focus, stamps reactivatedAt and messageStart (phase
-│   │   │                       #   and stall counts restart), moves it last in storage;
+│   │   │                       #   focus, stamps reactivatedAt and messageStart (displayed
+│   │   │                       #   message count and stall count restart), moves it last in storage;
 │   │   │                       #   stallCountStart(arc), ignoreStall(arcId) stores
 │   │   │                       #   stallIgnoredFrom, showIgnoredStall(arcId) clears it
-│   │   ├── pacing.js           # calculatePhase(arc), selectNonOptionalBeats(beats),
+│   │   ├── pacing.js           # calculatePhase(arc) — plannedPhase for every tier (no
+│   │   │                       #   episode message-count brake, #111; messageCount and
+│   │   │                       #   messageRatio still computed for display),
+│   │   │                       #   selectNonOptionalBeats(beats),
 │   │   │                       #   getPacingDirective(phase),
 │   │   │                       #   shouldShowSecret(revealPhase, phase) — secret gate
-│   │   │                       #   shared by the episode and milestone sections;
-│   │   │                       #   phaseBoundaryMessage(arc, phase) — arc-relative
-│   │   │                       #   message number where the phase ends (chat-length
-│   │   │                       #   independent, safe to put in the prompt);
-│   │   │                       #   messagesUntilNextPhase(arc, phase) — same boundary as
-│   │   │                       #   a countdown, progress card only. Both return 0
-│   │   │                       #   (not NaN) for arcs without estimatedLength or
-│   │   │                       #   messageStart
-│   │   ├── narrator-prompts.js # listStoryArcPrompts() — the four prompt keys with
+│   │   │                       #   shared by the episode and milestone sections
+│   │   ├── narrator-prompts.js # listStoryArcPrompts() — the three prompt keys with
 │   │   │                       #   every gate, position and depth, for the injection
 │   │   │                       #   and the view of what the narrator gets (#83);
 │   │   │                       #   noteGenerationType, saveLastSent(outgoingChat) —
 │   │   │                       #   the record of the last send (lastSent), read back
 │   │   │                       #   from ST's extension_prompts; dropLastSentPastEnd
-│   │   ├── stamping.js         # buildStamp(arc, chatIndex) — "[Arc: message N of ~M]",
-│   │   │                       #   a pure function of the index and fixed arc metadata;
-│   │   │                       #   stampPromptMessages(promptChat, arcs) — prepends the
-│   │   │                       #   stamp to every user message in the OUTGOING prompt
-│   │   │                       #   array on CHAT_COMPLETION_PROMPT_READY. Stored chat
-│   │   │                       #   and the UI are never touched. Entries are matched to
-│   │   │                       #   chat indices by content suffix, not position
 │   │   └── signals.js          # parseSignals(text) — extracts [ARC_SIGNAL:…:COMPLETE|PLANTED|FIRED] tokens;
 │   │                           #   PLANTED/FIRED are queued in pendingMarks and applied by
 │   │                           #   flushPendingMarks(messageIndex, promptChangesAnyway),
@@ -414,13 +405,14 @@ StoryArc/
 │   │   │                       #   mergeCharacters, deleteCharacter, relation formatting
 │   │   ├── reply-watcher.js    # Process A — per-reply watcher (prompts/watch-reply.txt):
 │   │   │                       #   conditional watchAfterReply (present + StoryImage
-│   │   │                       #   record creation, beats on uptake: two quotes, the
-│   │   │                       #   reaction in a later message (findUptake), read over
-│   │   │                       #   the covered and four earlier messages
-│   │   │                       #   (findWatchWindow); quote-verified revealed secrets,
-│   │   │                       #   conditional #87 planted clues, OOC-gated isRewrite),
-│   │   │                       #   rollBackWatcherFrom, watchAfterSwipe, watchAfterEdit,
-│   │   │                       #   rewatchMessage
+│   │   │                       #   record creation, listRecognisableBeats offering all
+│   │   │                       #   open unlocked beats across every tier (#111), beats
+│   │   │                       #   on uptake: two quotes, the reaction in a later message
+│   │   │                       #   (findUptake), read over the covered and four earlier
+│   │   │                       #   messages (findWatchWindow); quote-verified revealed
+│   │   │                       #   secrets, conditional #87 planted clues, OOC-gated
+│   │   │                       #   isRewrite), rollBackWatcherFrom, watchAfterSwipe,
+│   │   │                       #   watchAfterEdit, rewatchMessage
 │   │   ├── memory-batch.js     # Process B — 10-msg settled-text memory batch
 │   │   │                       #   (SETTLE_LAG = 3, MAX_BATCH_WINDOW = 20, prompts/update-memory.txt):
 │   │   │                       #   slim restricted facts, StoryImage details & appearance
@@ -454,10 +446,12 @@ StoryArc/
 │   │   │                       #   buildPromptActions, buildPromptsButton,
 │   │   │                       #   buildPromptsDrawerNote); refreshPromptsDrawer
 │   │   ├── sent-view.js        # showSentView() — What the narrator gets (#83): the
-│   │   │                       #   request as a strip, the chosen part beside it, Last
-│   │   │                       #   sent / Next request; maskSpoilerLines + listSpoilers
-│   │   │                       #   hide secrets, triggers, clues and fulfillments until
-│   │   │                       #   Reveal plan; buildSentViewContent(view) is pure
+│   │   │                       #   request as a strip (three parts: plan, who knows
+│   │   │                       #   what, guard & confidentiality), the chosen part
+│   │   │                       #   beside it, Last sent / Next request; maskSpoilerLines
+│   │   │                       #   + listSpoilers hide secrets, triggers, clues and
+│   │   │                       #   fulfillments until Reveal plan;
+│   │   │                       #   buildSentViewContent(view) is pure
 │   │   ├── wand-menu.js        # registerWandMenuEntry() — adds a "Story Arc" item to
 │   │   │                       #   #extensionsMenu (the wand next to the chat bar);
 │   │   │                       #   showWandPopup() closes itself before the wizard,
@@ -554,11 +548,9 @@ StoryArc/
 │   │   └── progress.js         # renderProgressDisplay() — one row per active arc in
 │   │                           #   the drawer and the wand popup, in the Arc Manager's
 │   │                           #   grammar (title; tier · phase · focus; its read-only
-│   │                           #   buildBeatStrip; the stall or overrule warning with
-│   │                           #   Re-plan, #72); shows "~N messages to the next phase" only
-│   │                           #   while the message count holds the phase back,
-│   │                           #   never in resolution; isStalled(arc, chatLength) —
-│   │                           #   the stall rule behind the stall warning
+│   │                           #   buildBeatStrip; the ready-to-close, overrule, or stall
+│   │                           #   warning with Re-plan, #72); isStalled(arc, chatLength)
+│   │                           #   — the stall rule behind the stall warning
 │   │                           #   (every tier; not while paused or in
 │   │                           #   background; counted from the latest of messageStart,
 │   │                           #   lastFulfilledAt, replannedAt, reactivatedAt,
@@ -630,9 +622,7 @@ StoryArc/
 │   ├── test-background.js      # Tests: background focus — section text, no premise or
 │   │                           #   pressures, beat check kept, no plant check, never the
 │   │                           #   clock, resume shift, migration untouched, re-plan
-│   ├── test-clock.js           # Tests: selectPacingClock (spotlit episode, else first
-│   │                           #   normal; never paused/act/saga) + pauseArc/resumeArc
-│   │                           #   clock freeze and shift (stamp number continues) +
+│   ├── test-clock.js           # Tests: pauseArc/resumeArc counter freeze and shift +
 │   │                           #   spotlightArc (previous spotlit arc back to normal) +
 │   │                           #   reactivateArc (both statuses, spotlight kept, paused
 │   │                           #   shift, reactivatedAt shift on resume)
@@ -668,7 +658,7 @@ StoryArc/
 │   │                           #   block on a re-plan only, the analysis apart (#102)
 │   ├── test-spotlight.js       # Tests: spotlit act/saga BRING TO A HEAD block (no
 │   │                           #   milestone named, ordered first), spotlit episode
-│   │                           #   byte-identical, brake follows the clock
+│   │                           #   byte-identical and ordered first
 │   ├── test-stall.js           # Tests: isStalled threshold (hand-computed boundary),
 │   │                           #   acts and sagas, paused/background, re-plan stamp,
 │   │                           #   migrated arcs,
@@ -694,10 +684,6 @@ StoryArc/
 │   ├── test-ui-sent-view.js    # Tests: maskSpoilerLines outcome on real builder text
 │   │                           #   (items with a line break, a blank line), planned
 │   │                           #   holders, the strip and reader, Next request marks
-│   ├── test-stamping.js        # Tests: buildStamp purity + stampPromptMessages
-│   │                           #   (numbering, old positions unchanged as the chat
-│   │                           #   grows, foreign-entry and rewritten-text handling,
-│   │                           #   stamps follow the spotlit episode)
 │   ├── test-tier.js            # Tests: buildTierBlock per tier, milestone section
 │   │                           #   (normal focus; pressure-less milestone skipped),
 │   │                           #   progress widget milestone label
@@ -877,9 +863,8 @@ StoryArc/
 │   │                           #   lines, no genre or theme seeds in the injection,
 │   │                           #   latestArcText, mergeReplan keeps both,
 │   │                           #   generateArc: themes reach Phase 2 only, stamped when set
-│   ├── test-pacing.js          # Tests: phase calculation + pacing directives +
-│   │                           #   messagesUntilNextPhase (boundary offset, missing
-│   │                           #   estimatedLength/messageStart)
+│   ├── test-pacing.js          # Tests: plannedPhase calculation across all tiers +
+│   │                           #   pacing directives + shouldShowSecret
 │   ├── test-marks.js           # Tests: PLANTED/FIRED parsing, PLANT CHECK lines per
 │   │                           #   tier/focus, queue keeps the prompt byte-identical
 │   │                           #   until flush, flush rules, togglePlanItem
@@ -973,14 +958,13 @@ lib/planning/
 lib/injection/
 ├── pacing.js   (imports: core/constants.js, core/settings.js, /script.js)
 ├── clock.js    (imports: planning/storage.js, core/settings.js, /script.js)
-├── stamping.js (imports: clock.js, core/constants.js, core/settings.js, /script.js)
 ├── signals.js  (imports: planning/storage.js, planning/beat-completion.js completeBeats,
 │                planning/arc-edit.js activateFirstPendingBeat,
 │                core/settings.js, /script.js)
-├── builder.js  (imports: pacing.js, clock.js, core/settings.js,
+├── builder.js  (imports: pacing.js, core/settings.js,
 │                core/constants.js, context/chat-history.js)
-└── narrator-prompts.js (imports: builder.js, stamping.js STAMP_PREFIX,
-                 knowledge/ledger.js buildKnowledgeBlock, knowledge/names.js,
+└── narrator-prompts.js (imports: builder.js,
+                 knowledge/memory-batch.js buildKnowledgeBlock,
                  planning/storage.js, core/settings.js, core/constants.js,
                  /script.js chat + chat_metadata + extension_prompts)
 
@@ -1027,8 +1011,8 @@ lib/ui/
 │                              wizard.js, arc-manager.js, knowledge-popup.js,
 │                              sent-view.js, /scripts/popup.js, /scripts/utils.js)
 ├── sent-view.js     (imports: injection/narrator-prompts.js, injection/builder.js
-│                              header and check-line constants, injection/stamping.js,
-│                              injection/clock.js, planning/storage.js, core/settings.js,
+│                              header and check-line constants,
+│                              planning/storage.js, core/settings.js,
 │                              core/constants.js, context/chat-history.js estimateTokens,
 │                              beat-strip.js formatNumber, /script.js,
 │                              /scripts/popup.js, /scripts/utils.js)
@@ -1055,8 +1039,9 @@ lib/ui/
 
 index.js  (imports: core/settings.js, planning/storage.js,
                     planning/beat-completion.js reopenCompletionsFrom, injection/narrator-prompts.js,
-                    injection/stamping.js, injection/signals.js,
-                    knowledge/ledger.js, ui/settings-panel.js, ui/knowledge-status.js,
+                    injection/signals.js,
+                    knowledge/reply-watcher.js, knowledge/memory-batch.js,
+                    ui/settings-panel.js, ui/knowledge-status.js,
                     ui/prompts.js describeStoredPrompts + refreshPromptsDrawer,
                     ui/wand-menu.js, ui/wizard.js closeWizard,
                     ui/progress.js, /script.js)
@@ -1076,8 +1061,7 @@ index.js  (imports: core/settings.js, planning/storage.js,
 | Milestones (act/saga injection + recognition) | `lib/injection/builder.js` (`buildMilestoneSection`) | `builder.js` (`buildSignalDirective`, tracker off), `ledger.js` (the extraction, tracker on), `beat-completion.js` (`completeBeats`), `signals.js` (`promoteNextBeats`) |
 | Focus: pause / resume | `lib/injection/clock.js` | `builder.js` (`buildPausedSection`), `lib/ui/arc-manager.js` |
 | Focus: background | `lib/injection/builder.js` (`buildBackgroundSection`) | `lib/ui/arc-manager.js` (no background for episodes), `lib/planning/replan.js` (`replanTiers`: re-plan never shrinks an act or saga into an episode) |
-| Focus: spotlight | `lib/injection/builder.js` (`buildSpotlightSection`, `sectionRank`, `buildPacingBlock`) | `clock.js` |
-| Pacing clock (stamps + brake) | `lib/injection/clock.js` | `stamping.js`, `builder.js` |
+| Focus: spotlight | `lib/injection/builder.js` (`buildSpotlightSection`, `sectionRank`) | `clock.js` |
 | Re-plan | `lib/planning/replan.js` | `generator.js` (`buildArcSoFar`, `formatExistingArcs`), `lib/ui/wizard.js` (revise mode), `prompts/analyze-context.txt` |
 | Stall nudge | `lib/ui/progress.js` (`isStalled`, `isStallNudgeShown`), `lib/injection/clock.js` (`stallCountStart`, `ignoreStall`, `showIgnoredStall`) | `lib/ui/settings-panel.js` (click handler), `lib/planning/beat-completion.js` (`lastFulfilledAt` set and restored), `lib/planning/replan.js` (`replannedAt` stamped by `applyReplan`), `lib/injection/clock.js` (`reactivatedAt` stamped by `reactivateArc`; all shifted on resume) |
 | Rulings (the player overruled the plan) | `lib/knowledge/ledger.js` (`listArcPlans`, `latestShownMessageBefore`, `resolveRulings`, `findOptionInMessages`, `storeRulings`) | `prompts/extract-knowledge.txt` (PLANS, MESSAGE BEFORE THE NEW MESSAGES, task 7 with `chose`), `lib/ui/progress.js` (`renderRulingLine`), `lib/planning/replan.js` (`applyReplan` answers them, drops the removed ones), `lib/planning/generator.js` (`formatRulings`: the re-plan's three calls), `lib/ui/wizard.js` (`buildRulingsList`, step 2), `lib/ui/settings-panel.js` (click handler), `lib/planning/beat-completion.js` (`removeRulingsFrom`, `removeRulingsAt`: the rollback), `index.js` (delete, chat change) |
