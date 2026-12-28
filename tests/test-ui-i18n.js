@@ -247,6 +247,8 @@ function extractUiKeysFromSource(fileName, src) {
         let parenDepth = 0;
         let prevType = 'punct';
         let inImport = false;
+        let importHasStar = false;
+        let importStartLine = 0;
 
         while (i < len) {
             skipWsAndComments();
@@ -288,15 +290,27 @@ function extractUiKeysFromSource(fileName, src) {
                 const ident = src.slice(start, i);
 
                 if (ident === 'import' && prevType !== 'dot') {
-                    inImport = true;
+                    const afterImport = i;
+                    skipWsAndComments();
+                    const nextCh = src[i];
+                    i = afterImport;
+                    if (nextCh !== '(' && nextCh !== '.') {
+                        inImport = true;
+                        importHasStar = false;
+                        importStartLine = lineAt(src, start);
+                    }
                     prevType = 'punct';
                     continue;
                 }
                 if (inImport) {
                     if (ident === 'from') {
                         skipWsAndComments();
-                        if (src[i] === '\'' || src[i] === '"') readQuotedString();
+                        const specifier = (src[i] === '\'' || src[i] === '"') ? readQuotedString() : '';
+                        if (importHasStar && /(?:^|\/)i18n\.js$/.test(specifier)) {
+                            nonStatic.push(`${fileName}:${importStartLine} namespace import of ${specifier}`);
+                        }
                         inImport = false;
+                        importHasStar = false;
                         prevType = 'value';
                     } else if (I18N_FNS.has(ident)) {
                         const save = i;
@@ -361,6 +375,13 @@ function extractUiKeysFromSource(fileName, src) {
 
             if (ch === ';') {
                 inImport = false;
+                importHasStar = false;
+                i++;
+                prevType = 'punct';
+                continue;
+            }
+            if (inImport && ch === '*') {
+                importHasStar = true;
                 i++;
                 prevType = 'punct';
                 continue;
@@ -387,30 +408,36 @@ function extractUiKeysFromSource(fileName, src) {
 
 // ─── Catalog & CI parity tests ───────────────────────────────────────────────
 
-test('static key extractor handles quotes, escapes, fallbacks, nested templates, and flags non-static calls', () => {
+test('static key extractor handles quotes, escapes, fallbacks, nested templates, dynamic imports, and flags non-static/namespace calls', () => {
     const sample = `
         import { uiLabel, htmlLabel, uiFormat, htmlFormat } from './i18n.js';
+        import * as i18n from './i18n.js';
         const re = /['"\`]/;
         const a = uiLabel('Simple');
         const b = htmlLabel("Cast & Facts", "Cast &amp; Facts");
         const c = uiLabel(\`Multi\\n  line\`);
         const d = htmlFormat\`Outer \${uiLabel('Inner')} and \${n}\`;
+        import('./m.js').then(() => uiLabel('DynamicAfterImport'));
+        const meta = import.meta.url && uiLabel('AfterImportMeta');
         const e = uiLabel(dynamicVar);
         const f = htmlLabel(cond ? 'A' : 'B');
         const g = uiFormat(notATag);
     `;
     const { keys, nonStatic } = extractUiKeysFromSource('sample.js', sample);
     assert.deepEqual([...keys].sort(), [
+        'storyArc.AfterImportMeta',
         'storyArc.Cast & Facts',
+        'storyArc.DynamicAfterImport',
         'storyArc.Inner',
         'storyArc.Multi line',
         'storyArc.Outer ${0} and ${1}',
         'storyArc.Simple',
     ]);
-    assert.equal(nonStatic.length, 3);
-    assert.match(nonStatic[0], /uiLabel\(dynamicVar\)/);
-    assert.match(nonStatic[1], /htmlLabel\(cond/);
-    assert.match(nonStatic[2], /uiFormat\(notATag\)/);
+    assert.equal(nonStatic.length, 4);
+    assert.match(nonStatic[0], /namespace import of \.\/i18n\.js/);
+    assert.match(nonStatic[1], /uiLabel\(dynamicVar\)/);
+    assert.match(nonStatic[2], /htmlLabel\(cond/);
+    assert.match(nonStatic[3], /uiFormat\(notATag\)/);
 });
 
 test('Story Arc registers namespaced translations through the SillyTavern manifest', () => {
