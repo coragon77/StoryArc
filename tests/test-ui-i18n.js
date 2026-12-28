@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mockLocale } from '/scripts/i18n.js';
-import { htmlLabel, uiFormat, uiLabel } from '../lib/ui/i18n.js';
+import { htmlFormat, htmlLabel, safeHtml, uiFormat, uiLabel } from '../lib/ui/i18n.js';
 import { renderSettingsPanel } from '../lib/ui/settings-panel.js';
 import { buildWandContent } from '../lib/ui/wand-menu.js';
 import { buildDirectionStep, buildWizardShell, buildReviewControls } from '../lib/ui/wizard.js';
@@ -51,6 +51,58 @@ test('localized labels are escaped for both HTML content and quoted attributes',
     mockLocale.data = { 'storyArc.Close': '"<>&\'' };
     try {
         assert.equal(htmlLabel('Close'), '&quot;&lt;&gt;&amp;&#39;');
+    } finally {
+        mockLocale.data = {};
+    }
+});
+
+test('htmlFormat preserves English fallback and escapes template and plain values', () => {
+    assert.equal(htmlFormat`Arc "${'A & B'}" <activated>!`, 'Arc &quot;A &amp; B&quot; &lt;activated&gt;!');
+    assert.equal(htmlFormat`Create '${'Story Arc'}'`, 'Create &#39;Story Arc&#39;');
+    assert.equal(htmlFormat`Delete ${'<img onerror="x">'}?`, 'Delete &lt;img onerror=&quot;x&quot;&gt;?');
+});
+
+test('htmlFormat escapes quotes and HTML in translated templates and interpolated values', () => {
+    mockLocale.data = {
+        'storyArc.Delete ${0} & ${1}?': 'Удалить "<script>" ${0} & ${1}?',
+    };
+    try {
+        assert.equal(
+            htmlFormat`Delete ${'<b>foo</b>'} & ${'"bar"'}?`,
+            'Удалить &quot;&lt;script&gt;&quot; &lt;b&gt;foo&lt;/b&gt; &amp; &quot;bar&quot;?',
+        );
+    } finally {
+        mockLocale.data = {};
+    }
+});
+
+test('htmlFormat passes safeHtml through verbatim while escaping forged objects', () => {
+    mockLocale.data = {
+        'storyArc.${0} active arcs': 'Активных арок: ${0}',
+    };
+    try {
+        assert.equal(htmlFormat`${safeHtml('<b>3</b>')} active arcs`, 'Активных арок: <b>3</b>');
+        assert.equal(htmlFormat`${{ __html: '<script>x</script>' }} active arcs`, 'Активных арок: [object Object]');
+    } finally {
+        mockLocale.data = {};
+    }
+    assert.equal(htmlFormat`${safeHtml('<q>quoted</q>')} & plain`, '<q>quoted</q> &amp; plain');
+});
+
+test('settings panel preset tooltip and arc menu replan description escape cleanly without double-wrapping', () => {
+    mockLocale.data = {
+        "storyArc.Create a barebones '${0}' preset tuned for arc planning, plus a connection profile cloned from the selected generation profile": 'Пресет "${0}" <test>',
+        'storyArc.Regenerate the unfulfilled part from where the story is now, following your rulings': 'Обновить & перепланировать "арку"',
+    };
+    try {
+        const panelHtml = renderSettingsPanel();
+        assert.match(panelHtml, /title="Пресет &quot;Story Arc Generation&quot; &lt;test&gt;"/);
+        const menuHtml = buildArcMenuItems({
+            id: 'arc-1',
+            tier: 'episode',
+            rulings: [{ text: 'keep it quiet', atMessage: 5 }],
+        }, false);
+        assert.match(menuHtml, /<span class="d">Обновить &amp; перепланировать &quot;арку&quot;<\/span>/);
     } finally {
         mockLocale.data = {};
     }
