@@ -41,6 +41,8 @@ StoryArc/
 ├── index.js                    # Entry point, UI setup, event wiring
 ├── style.css                   # CSS import hub
 ├── manifest.json               # SillyTavern extension manifest
+├── i18n/
+│   └── ru-ru.json              # Russian UI translation catalog (namespaced storyArc.* keys)
 ├── prompts/
 │   ├── analyze-context.txt     # Phase 1: story state analysis
 │   ├── ask-questions.txt       # The wizard's questions to the author, after Phase 1
@@ -77,6 +79,7 @@ StoryArc/
 │   │   ├── memory-batch.js     # Process B: 10-msg settled-text batch memory + depth-1 buildKnowledgeBlock (800-tok cap)
 │   │   └── rejection.js        # The take-out of a rejected span: proposal, mark, drop, hide, re-watch
 │   ├── ui/
+│   │   ├── i18n.js             # UI localization helpers: uiLabel, htmlLabel, uiFormat, htmlFormat, safeHtml
 │   │   ├── settings-panel.js   # Extension drawer content
 │   │   ├── wand-menu.js        # Wand menu entry and its popup
 │   │   ├── wizard.js           # Arc planning wizard popup

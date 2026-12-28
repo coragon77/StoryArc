@@ -185,7 +185,12 @@ rejects force-pushes and deletion (ruleset "Protect main"); normal pushes work.
 
 ## Localization
 
-English throughout — code, docs, UI strings, prompts.
+Code, docs, LLM prompts, and stored data (`chat_metadata`, `extension_settings`,
+ledger entries) stay English. User-facing UI strings in `lib/ui/` go through
+`lib/ui/i18n.js` (`uiLabel`, `htmlLabel`, `uiFormat`, `htmlFormat`, `safeHtml`)
+and `i18n/ru-ru.json` (registered via `manifest.json`). Static 1:1 key parity,
+placeholder parity, and zero non-static calls are enforced by
+`tests/test-ui-i18n.js`.
 
 ------------------------------------------------------------------------
 

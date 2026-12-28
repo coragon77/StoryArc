@@ -1,6 +1,6 @@
 # Code Index
 
-- **Coverage:** `index.js`, `lib/`, `prompts/`, `tests/`, `style.css`, `manifest.json`
+- **Coverage:** `index.js`, `lib/`, `i18n/`, `prompts/`, `tests/`, `style.css`, `manifest.json`
 - **Last Updated:** 2026-12-28
 
 File structure and module dependencies (updated for the 2026-11-30 lean rewrite; see `docs/plans/2026-11-30-rewrite-design.md`). For quick reference, see [AGENTS.md](../../AGENTS.md). For system design, see [architecture.md](./architecture.md).
@@ -11,7 +11,9 @@ File structure and module dependencies (updated for the 2026-11-30 lean rewrite;
 StoryArc/
 ├── index.js                    # Entry point, UI setup, event wiring
 ├── style.css                   # CSS import hub
-├── manifest.json               # SillyTavern extension manifest
+├── manifest.json               # SillyTavern extension manifest (registers i18n/ru-ru.json)
+├── i18n/
+│   └── ru-ru.json              # Russian UI translation catalog (storyArc.* keys; 1:1 parity with lib/ui/*.js)
 ├── .gitignore                  # Git ignore rules
 ├── AGENTS.md                   # AI coding assistant reference
 ├── prompts/
@@ -425,6 +427,10 @@ StoryArc/
 │   │                           #   takeOutRejectedSpan (mark, drop, characters, beats,
 │   │                           #   hide, re-watch new version)
 │   ├── ui/
+│   │   ├── i18n.js             # UI localization helpers over ST's /scripts/i18n.js:
+│   │   │                       #   uiLabel, htmlLabel (escaping + English fallback),
+│   │   │                       #   uiFormat, htmlFormat (escaped tagged templates),
+│   │   │                       #   safeHtml (opt-in raw markup token for htmlFormat)
 │   │   ├── settings-panel.js   # renderSettingsPanel() — extension drawer HTML:
 │   │   │                       #   actions row first (Plan / Manage / Knowledge),
 │   │   │                       #   progress container, then groups Arcs (enable),
@@ -674,6 +680,11 @@ StoryArc/
 │   │                           #   and unknown placeholders; checkPromptPlaceholders
 │   ├── test-last-sent.js       # Tests: callLlm's last prompt per template, through every
 │   │                           #   planning and tracker caller; usedEdit at the send
+│   ├── test-ui-i18n.js         # Tests: static key extractor over lib/ui/*.js, 1:1 parity
+│   │                           #   with i18n/ru-ru.json (zero missing, zero dead, zero
+│   │                           #   non-static calls, exact placeholder parity), escaping
+│   │                           #   (htmlLabel, htmlFormat, safeHtml), English fallback,
+│   │                           #   and Russian render checks across UI screens
 │   ├── test-ui-prompts.js      # Tests: the Prompts popup's HTML (Reveal, empty state,
 │   │                           #   warnings, one primary, expand icon, drawer note)
 │   ├── test-prompts-popup.js   # Tests: the Prompts popup session — Save, Reset, Undo,
@@ -985,6 +996,7 @@ lib/knowledge/
                  /scripts/extensions.js)
 
 lib/ui/
+├── i18n.js          (imports: /scripts/i18n.js)
 ├── progress.js      (imports: planning/storage.js, injection/pacing.js, injection/clock.js,
 │                              core/settings.js, core/constants.js, beat-strip.js,
 │                              /script.js, /scripts/utils.js)
@@ -1084,4 +1096,5 @@ index.js  (imports: core/settings.js, planning/storage.js,
 | What the narrator gets (#83) | `lib/ui/sent-view.js` | `lib/injection/narrator-prompts.js` (`listStoryArcPrompts`, `saveLastSent`), `index.js` (`injectStoryArcPrompts`, `onChatCompletionPromptReady`, `onChatChanged`), `lib/injection/builder.js` (header and check-line constants), `lib/css/sent-view.css`, `lib/ui/settings-panel.js` and `lib/ui/wand-menu.js` (entry buttons) |
 | Knowledge tracker | `lib/knowledge/ledger.js` | `lib/knowledge/state-seed.js` (standing state seed), `prompts/seed-state.txt`, `lib/knowledge/message-ids.js`, `lib/knowledge/names.js` (taken names), `index.js` (event wiring), `prompts/extract-knowledge.txt`, `lib/ui/knowledge-popup.js`, `lib/ui/settings-panel.js` (switch, interval), `lib/ui/knowledge-status.js` (status line), `lib/injection/builder.js` (`holderSuffix`), `lib/planning/validation.js` (`normalizeSecretHolders`), `prompts/generate-arc.txt` (holders), `lib/core/constants.js` (`createEmptyKnowledgeLedger`) |
 | Rejected spans (C4) | `lib/knowledge/rejection.js` | `lib/ui/rejection-popup.js` (notice, dialog, menu entry), `lib/knowledge/ledger.js` (`resolveRewrites`, `dropKnowledgeOfRejectedMessages`, the rejected-message guards), `lib/knowledge/message-ids.js` (`isRejectedMessage`, `isMarkedOutOfCharacter`), `prompts/extract-knowledge.txt` (task 8), `lib/context/chat-history.js`, `lib/knowledge/appearance-search.js`, `lib/injection/signals.js` (`dropPendingMarksAt`), `index.js`, `lib/css/rejection.css`, `scripts/replay-extraction.mjs` |
+| UI localization | `lib/ui/i18n.js`, `i18n/ru-ru.json` | `manifest.json`, `lib/ui/*.js`, `tests/test-ui-i18n.js` |
 | Styles | `style.css` | `lib/css/*.css` |
