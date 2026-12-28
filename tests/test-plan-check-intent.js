@@ -45,11 +45,12 @@ describe('buildPlanCheckVariables: the author\'s answers', () => {
         assert.equal(buildPlanCheckVariables(makeArc({ authorAnswers: 'Hard.' }), null, null).AUTHOR_ANSWERS, '(none)');
     });
 
-    it('check-plan.txt puts the answers under the public context', () => {
+    it('check-plan.txt puts the answers and player character under the public context', () => {
         assert.ok(read('check-plan.txt').includes(
             '== PUBLIC CONTEXT (never rewrite something just because it carries these out) ==\n'
             + 'Premise: {{PREMISE}}\n'
             + 'Direction: {{DIRECTION}}\n'
+            + 'Player character: {{PLAYER_CHARACTER}}\n'
             + 'Author\'s answers:\n{{AUTHOR_ANSWERS}}\n\n'
             + '{{STORY_BLOCK}}== SECRETS ==',
         ));
@@ -63,18 +64,30 @@ describe('check-plan.txt: four narrow jobs', () => {
         assert.ok(checkTemplate.includes('1. REVEALED SECRETS (only when a STORY SO FAR block is given above). List the ids from SECRETS BEFORE THIS RE-PLAN'));
     });
 
-    it('pins step 3: rejects weak or-escapes in fulfillments', () => {
+    it('pins step 3: rejects weak or-escapes and unrequested PC-choice fulfillments while staying at 4 jobs', () => {
         assert.ok(checkTemplate.includes('weakened by an `or`-list where one branch is far easier than the beat\'s real bar'));
+        assert.ok(checkTemplate.includes('dependent on a specific player-character choice, feeling, or inner surrender not explicitly requested in Direction or Author\'s Answers'));
+        assert.equal(/^5\.\s/m.test(checkTemplate), false);
     });
 });
 
 describe('generate-arc.txt: dilemmas that cost, PC agency, world facts that agree with the cast', () => {
     const outlineTemplate = read('generate-arc.txt');
 
-    it('pins PC agency rule and player ownership of unknown PC backstory', () => {
+    it('pins PC agency rule, outcome-neutral fulfillments, reserved choices, and player ownership of unknown PC backstory', () => {
         assert.ok(outlineTemplate.includes('2. PLAN THE WORLD, NOT THE PLAYER CHARACTER'));
         assert.ok(outlineTemplate.includes('never script what the player character will feel, choose or surrender to.'));
+        assert.ok(outlineTemplate.includes('never write a beat fulfillment (`intention`) that requires a specific player-character choice, feeling, or surrender'));
+        assert.ok(outlineTemplate.includes('When the author reserves an open choice for play'));
+        assert.ok(outlineTemplate.includes('Anchor it to an on-screen world/NPC event or concrete shift that is outcome-neutral toward how the player character responds'));
         assert.ok(outlineTemplate.includes('What the story leaves unknown about the player character (their past, family, nature, what they own) is the player\'s to answer.'));
+        assert.ok(outlineTemplate.includes('without scripting PC choices or scheduling past a choice reserved for play'));
+    });
+
+    it('pins Rule 7 and JSON schema leaving unlockAfter empty for scene beats and milestones (#111)', () => {
+        assert.equal(outlineTemplate.includes('meaningful `unlockAfter` prerequisites'), false);
+        assert.ok(outlineTemplate.includes('Leave `unlockAfter: []` — list scene beats in story order.'));
+        assert.ok(outlineTemplate.includes('"unlockAfter": []'));
     });
 
     it('pins secrets as live agendas rather than coincidences or pre-solved mysteries', () => {

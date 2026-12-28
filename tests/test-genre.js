@@ -96,7 +96,7 @@ describe('prompt templates carry the genre slot', () => {
 
     it('outline: the genre after the analysis, before the creative direction', () => {
         const text = read('generate-arc.txt');
-        assert.ok(text.includes('{{PHASE1_ANALYSIS}}\n\n{{GENRE_BLOCK}}{{CAST_BLOCK}}== AUTHOR\'S CREATIVE DIRECTION =='));
+        assert.ok(text.includes('{{PHASE1_ANALYSIS}}\n\n{{GENRE_BLOCK}}{{CAST_BLOCK}}{{PLAYER_CHARACTER_BLOCK}}== AUTHOR\'S CREATIVE DIRECTION =='));
     });
 
     it('outline: the themes right after the creative direction and the author\'s answers, before the tier', () => {

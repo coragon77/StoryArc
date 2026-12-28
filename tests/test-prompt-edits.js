@@ -1,7 +1,8 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { extension_settings } from '/scripts/extensions.js';
-import { clearTemplateCache, loadBuiltInTemplate, loadTemplate } from '../lib/planning/generator.js';
+import { clearTemplateCache, fillTemplate, loadBuiltInTemplate, loadTemplate, buildAskQuestionsVariables, buildPlanCheckVariables } from '../lib/planning/generator.js';
 import { checkPromptPlaceholders, describePrompts, keepPromptEdit, readPromptEdit, savePromptEdit, resetPromptEdit } from '../lib/planning/prompt-edits.js';
 
 const originalFetch = globalThis.fetch;
@@ -185,5 +186,53 @@ describe('checkPromptPlaceholders, the check of a draft while the player types',
         const check = checkPromptPlaceholders('Update {{CAST}} from {{MESSAGES}}', 'Update {{CAST}} from {{MESSAGES}}');
 
         assert.deepEqual(check, { placeholders: ['CAST', 'MESSAGES'], missing: [], unknown: [] });
+    });
+});
+
+describe('placeholder compatibility for PC-agency placeholders (#114)', () => {
+    const readPrompt = name => readFileSync(new URL(`../prompts/${name}`, import.meta.url), 'utf8');
+
+    it('tracks PLAYER_CHARACTER_BLOCK in ask-questions.txt and generate-arc.txt, and PLAYER_CHARACTER in check-plan.txt', () => {
+        const askBuiltIn = readPrompt('ask-questions.txt');
+        const askCheck = checkPromptPlaceholders(askBuiltIn, askBuiltIn.replace('{{PLAYER_CHARACTER_BLOCK}}', ''));
+        assert.ok(askCheck.placeholders.includes('PLAYER_CHARACTER_BLOCK'));
+        assert.deepEqual(askCheck.missing, ['PLAYER_CHARACTER_BLOCK']);
+        assert.deepEqual(askCheck.unknown, []);
+
+        const outlineBuiltIn = readPrompt('generate-arc.txt');
+        const outlineCheck = checkPromptPlaceholders(outlineBuiltIn, outlineBuiltIn.replace('{{PLAYER_CHARACTER_BLOCK}}', ''));
+        assert.ok(outlineCheck.placeholders.includes('PLAYER_CHARACTER_BLOCK'));
+        assert.deepEqual(outlineCheck.missing, ['PLAYER_CHARACTER_BLOCK']);
+        assert.deepEqual(outlineCheck.unknown, []);
+
+        const planCheckBuiltIn = readPrompt('check-plan.txt');
+        const planCheck = checkPromptPlaceholders(planCheckBuiltIn, planCheckBuiltIn.replace('Player character: {{PLAYER_CHARACTER}}\n', ''));
+        assert.ok(planCheck.placeholders.includes('PLAYER_CHARACTER'));
+        assert.deepEqual(planCheck.missing, ['PLAYER_CHARACTER']);
+        assert.deepEqual(planCheck.unknown, []);
+    });
+
+    it('keeps older saved user edits working cleanly with fillTemplate when they lack the new PC placeholders', () => {
+        const oldAskEdit = readPrompt('ask-questions.txt').replace('{{PLAYER_CHARACTER_BLOCK}}', '');
+        const askFilled = fillTemplate(oldAskEdit, buildAskQuestionsVariables({
+            analysis: 'Story state.',
+            userDirection: 'Keep it grounded.',
+            existingArcs: [],
+            tier: 'episode',
+            reviseArc: null,
+            genre: '',
+            themeSeeds: '',
+            persona: { name: 'Ellie', description: 'Rookie hero.' },
+        }));
+        assert.equal(askFilled.includes('{{'), false);
+
+        const oldCheckEdit = readPrompt('check-plan.txt').replace('Player character: {{PLAYER_CHARACTER}}\n', '');
+        const checkFilled = fillTemplate(oldCheckEdit, buildPlanCheckVariables(
+            { premise: 'P.', direction: 'D.', tier: 'episode', secrets: [], triggers: [], beats: [] },
+            null,
+            null,
+            { name: 'Ellie', description: 'Rookie hero.' },
+        ));
+        assert.equal(checkFilled.includes('{{'), false);
     });
 });

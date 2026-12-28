@@ -14,7 +14,7 @@ The author is also a player. Everything you write is shown to them.
 == THEMES ==
 {{THEMES}}
 
-== STORY ANALYSIS ==
+{{PLAYER_CHARACTER_BLOCK}}== STORY ANALYSIS ==
 {{PHASE1_ANALYSIS}}
 
 == OTHER ACTIVE ARCS (titles) ==

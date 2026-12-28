@@ -14,6 +14,7 @@ import {
     listInspirationProviders,
     getActiveInspirationProvider,
     formatCreativeSeedsBlock,
+    formatPlayerCharacterBlock,
 } from '../lib/planning/generator.js';
 import { extension_settings, ConnectionManagerRequestService } from '../tests/mocks/st-mocks.js';
 
@@ -912,5 +913,119 @@ describe('generateArc creative-seeds hook', () => {
 
         assert.equal(blankReplan.error, null);
         assert.deepEqual(blankReplan.arc.creativeSeeds, previousSeeds);
+    });
+});
+
+// ─── Player character identity threading (#114) ─────────────────────────────
+
+describe('formatPlayerCharacterBlock', () => {
+    it('returns empty string for null, undefined, blank persona, and default User without description', () => {
+        assert.equal(formatPlayerCharacterBlock(null), '');
+        assert.equal(formatPlayerCharacterBlock(undefined), '');
+        assert.equal(formatPlayerCharacterBlock({}), '');
+        assert.equal(formatPlayerCharacterBlock({ name: '', description: '' }), '');
+        assert.equal(formatPlayerCharacterBlock({ name: 'User', description: '' }), '');
+        assert.equal(formatPlayerCharacterBlock({ name: 'User', description: '   \n\t ' }), '');
+    });
+
+    it('renders == PLAYER CHARACTER == with Name and Description for a real persona', () => {
+        const block = formatPlayerCharacterBlock({ name: 'Ellie', description: 'Ellie Masters, a rookie hero in Halcyon.' });
+        assert.equal(block, `== PLAYER CHARACTER ==
+This is the character played by the user. Plan the world and NPCs around them; never script their choices, feelings, or inner decisions.
+
+Name: Ellie
+Description: Ellie Masters, a rookie hero in Halcyon.
+
+`);
+    });
+
+    it('renders for a real name even with an empty description', () => {
+        const block = formatPlayerCharacterBlock({ name: 'Ellie', description: '' });
+        assert.ok(block.startsWith('== PLAYER CHARACTER ==\n'));
+        assert.ok(block.includes('Name: Ellie\nDescription: '));
+    });
+
+    it('renders when name is default User but description is non-empty', () => {
+        const block = formatPlayerCharacterBlock({ name: 'User', description: 'Ellie Masters, codename Dice.' });
+        assert.ok(block.startsWith('== PLAYER CHARACTER ==\n'));
+        assert.ok(block.includes('Name: User\nDescription: Ellie Masters, codename Dice.'));
+    });
+});
+
+describe('generateArc player character identity threading (#114)', () => {
+    const originalFetch = globalThis.fetch;
+    const originalSendRequest = ConnectionManagerRequestService.sendRequest;
+
+    const validPlanJson = JSON.stringify({
+        title: 'The Audit',
+        premise: 'An unexpected audit puts the harbor syndicate on edge.',
+        worldFacts: ['Harbor inspectors answer to the port board.'],
+        beats: [{ id: 'ledger_hold', pressure: 'An inspector threatens to freeze the wharf accounts.', intention: 'The wharf accounts were frozen on record.' }],
+        secrets: [],
+        triggers: [],
+    });
+
+    function setupProfileMock(replies) {
+        const sentPrompts = [];
+        const queue = [...replies];
+        extension_settings.story_arc = { enabled: true, defaultConnectionProfile: 'gen-profile-42' };
+        ConnectionManagerRequestService.sendRequest = async (_profileId, messages) => {
+            sentPrompts.push(messages[0].content);
+            const text = queue.shift();
+            return () => (async function* () { yield { text }; })();
+        };
+        globalThis.fetch = async (url) => {
+            const urlText = String(url);
+            if (urlText.endsWith('analyze-context.txt')) return new Response('ANALYZE');
+            if (urlText.endsWith('generate-arc.txt')) return new Response('OUTLINE\n{{PLAYER_CHARACTER_BLOCK}}END');
+            if (urlText.endsWith('check-plan.txt')) return new Response('CHECK PC: {{PLAYER_CHARACTER}}');
+            throw new Error(`Unexpected fetch ${urlText}`);
+        };
+        clearTemplateCache();
+        return sentPrompts;
+    }
+
+    afterEach(() => {
+        delete extension_settings.story_arc;
+        ConnectionManagerRequestService.sendRequest = originalSendRequest;
+        globalThis.fetch = originalFetch;
+        clearTemplateCache();
+    });
+
+    it('passes player character identity into Phase 2 and Plan Check', async () => {
+        const sentPrompts = setupProfileMock([
+            validPlanJson,
+            JSON.stringify({ revealed: [], rewrites: [], gates: [] }),
+        ]);
+
+        const result = await generateArc(
+            { ...harvestedContext, persona: { name: 'Ellie', description: 'Ellie Masters, rookie hero.' } },
+            'Audit the docks',
+            {},
+            { analysis: 'Analysis.' },
+        );
+
+        assert.equal(result.error, null);
+        assert.ok(sentPrompts[0].includes('== PLAYER CHARACTER ==\n'));
+        assert.ok(sentPrompts[0].includes('Name: Ellie\nDescription: Ellie Masters, rookie hero.'));
+        assert.equal(sentPrompts[1], 'CHECK PC: Ellie — Ellie Masters, rookie hero.');
+    });
+
+    it('omits PC block in Phase 2 and marks (not specified) in Plan Check for empty default User', async () => {
+        const sentPrompts = setupProfileMock([
+            validPlanJson,
+            JSON.stringify({ revealed: [], rewrites: [], gates: [] }),
+        ]);
+
+        const result = await generateArc(
+            { ...harvestedContext, persona: { name: 'User', description: '' } },
+            'Audit the docks',
+            {},
+            { analysis: 'Analysis.' },
+        );
+
+        assert.equal(result.error, null);
+        assert.equal(sentPrompts[0], 'OUTLINE\nEND');
+        assert.equal(sentPrompts[1], 'CHECK PC: (not specified)');
     });
 });

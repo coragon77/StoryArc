@@ -3,6 +3,7 @@ You are checking an arc plan before it goes to the narrating AI of a long-runnin
 == PUBLIC CONTEXT (never rewrite something just because it carries these out) ==
 Premise: {{PREMISE}}
 Direction: {{DIRECTION}}
+Player character: {{PLAYER_CHARACTER}}
 Author's answers:
 {{AUTHOR_ANSWERS}}
 
@@ -34,7 +35,8 @@ Write a minimal replacement for each, keeping everything else intact. For a trig
 3. FULFILLMENTS. Find every open fulfillment that is:
 - a tally of many scenes ("has completed her first patrols") or a chain of separate events joined by "and";
 - locked to one arbitrary mishap/incident ("through quick thinking and a collapsing stage");
-- weakened by an `or`-list where one branch is far easier than the beat's real bar (e.g. a casual apology or text message closing a major turning point).
+- weakened by an `or`-list where one branch is far easier than the beat's real bar (e.g. a casual apology or text message closing a major turning point);
+- dependent on a specific player-character choice, feeling, or inner surrender not explicitly requested in Direction or Author's Answers — rewrite it into the on-screen world/NPC event that lands the pressure or choice.
 {{PROCESS_MILESTONE_RULE}}Rewrite each into ONE concrete on-screen moment meeting the beat's full necessary bar (past tense), without stating any unrevealed secret. Leave fulfillments that already have a clear, single necessary bar alone. Answer in "rewrites" with kind "fulfillment" and the beat's id.
 
 4. TRIGGER GATES. A trigger gated on a secret stays hidden from the narrator until that secret's `revealPhase`, so gate sparingly. Gate a trigger on a secret ONLY when it belongs to the moment that secret comes out (before then it makes no sense or would point straight at the secret). A trigger showing a character reacting to suspicion or pressure gets no gate.

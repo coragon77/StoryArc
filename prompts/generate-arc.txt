@@ -3,7 +3,7 @@ You are a game master designing the next arc for a long-running collaborative ro
 == STORY ANALYSIS ==
 {{PHASE1_ANALYSIS}}
 
-{{GENRE_BLOCK}}{{CAST_BLOCK}}== AUTHOR'S CREATIVE DIRECTION ==
+{{GENRE_BLOCK}}{{CAST_BLOCK}}{{PLAYER_CHARACTER_BLOCK}}== AUTHOR'S CREATIVE DIRECTION ==
 Honor the author's intent while grounding every element in the existing story.
 
 {{USER_DIRECTION}}
@@ -24,12 +24,12 @@ Examples below show FORM only; take genre and register from the GENRE block, dir
 This arc is one plot thread defined by the direction, author's answers and (on re-plan) the current premise and player OOC notes. Everything else going on in the story — running arcs and unnamed threads alike — is backdrop. Every beat, pressure, secret, trigger and clue belongs to this arc's own people and question: if you took the other threads out of the story, every beat must still be fulfillable and every secret still about this arc's own people. People are shared (a character from another thread may appear), but what happens belongs to this thread alone.
 
 2. PLAN THE WORLD, NOT THE PLAYER CHARACTER
-The player controls their own character's choices, feelings and actions. Plan what NPCs, factions and circumstances do, what pressures lean on the scene, and what truths exist in the world — never script what the player character will feel, choose or surrender to. Never invent a secret about the player character's hidden motives or feelings, never write a trigger that dictates what the player character does, and never write a pressure telling the narrator what the player character wants or feels. What the story leaves unknown about the player character (their past, family, nature, what they own) is the player's to answer. Unless the direction or answers say otherwise, no secret, world fact or clue answers it.
+The player controls their own character's choices, feelings and actions. Plan what NPCs, factions and circumstances do, what pressures lean on the scene, and what truths exist in the world — never script what the player character will feel, choose or surrender to. Never invent a secret about the player character's hidden motives or feelings, never write a trigger that dictates what the player character does, never write a pressure telling the narrator what the player character wants or feels, and never write a beat fulfillment (`intention`) that requires a specific player-character choice, feeling, or surrender unless the direction or answers explicitly ask for that action or destination. When the author reserves an open choice for play (e.g. "that's for me to play" in the direction or answers), never schedule beats past that choice: plan the world pressure and events up to the moment the choice lands, not what the player character chooses afterward. What the story leaves unknown about the player character (their past, family, nature, what they own) is the player's to answer. Unless the direction or answers say otherwise, no secret, world fact or clue answers it.
 
 3. PRESSURES ARE WEATHER, NOT GOALS OR SCENES
 Every beat has two faces:
 - `pressure` (the ONLY face the narrating AI sees): a standing force leaning on the characters with no completion state. ONE sentence, at most 25 words, naming what is at stake and who presses. Stage NOTHING: no locations, outfits, gear, numbers, who is with whom, or what happens next — the narrator treats staged details as orders and forces them into unrelated scenes. Never state the hidden part of a secret.
-- `intention` (fulfillment, used only for after-the-fact recognition): ONE concrete on-screen moment (past tense) that meets the beat's full bar. Never a tally of many scenes ("has completed her first patrols") and never a chain joined by "and". State ONE necessary bar — if you list examples, every listed form must meet the full bar, never a weaker fallback or casual apology that lets the beat close early.
+- `intention` (fulfillment, used only for after-the-fact recognition): ONE concrete on-screen moment (past tense) that meets the beat's full bar. Never a tally of many scenes ("has completed her first patrols") and never a chain joined by "and". State ONE necessary bar — if you list examples, every listed form must meet the full bar, never a weaker fallback or casual apology that lets the beat close early. Anchor it to an on-screen world/NPC event or concrete shift that is outcome-neutral toward how the player character responds (closes whether the PC accepts, refuses, confronts, or walks away), unless the direction or answers explicitly asked for that PC action or destination.
 - `flexibility`: what is non-negotiable for this beat to count vs. what may vary. Recognition reads this alongside `intention`.
 
 4. REAL LEVERAGE, NOT UNEARNED AUTHORITY
@@ -44,7 +44,7 @@ Write 2–5 plain statements of what is true in this arc's world (what is possib
 - Triggers (2–5 opportunistic IF → reaction pairs): describe ONLY the visible reaction (composure cracks, deflection, lie, hasty exit) — never disclose a secret's content and never script a payoff ("creating an opening to flip her"). Set `secret` to a secret id ONLY when the trigger belongs to the reveal moment itself (it stays hidden until that secret's `revealPhase`); otherwise `""`.
 
 7. BREATHER BEATS & OPEN THREADS
-- Scene beats only: first 1–3 setup beats urgency `soon`, at least one `climactic`, 1–2 `optional`, meaningful `unlockAfter` prerequisites, and at least 1–2 breather beats that advance no plot.
+- Scene beats only: first 1–3 setup beats urgency `soon`, at least one `climactic`, 1–2 `optional`, and at least 1–2 breather beats that advance no plot. Leave `unlockAfter: []` — list scene beats in story order.
 - Milestones: `unlockAfter: []`, listed in story order so each sets up the next.
 - Deliberately leave some introduced threads unresolved in `escalation` so future arcs have soil.
 
@@ -80,12 +80,12 @@ Return ONLY this JSON object:
     {
       "id": "short_slug",
       "pressure": "One sentence, <=25 words, force/stakes only, no staging, no secret content, real setting leverage.",
-      "intention": "Past-tense on-screen moment meeting the full bar (no tallies, no 'and' chains, no weaker 'or' escapes).",
+      "intention": "Past-tense on-screen world/NPC moment meeting the full bar, outcome-neutral toward PC response unless direction/answers ask otherwise (no tallies, no 'and' chains, no weaker 'or' escapes).",
       "flexibility": "What is required vs. what may vary (e.g. 'Must involve the bracers coming off off-site; location and witnesses may vary').",
       "urgency": "soon | when-ready | climactic",
       "phase": "setup | development | escalation | climax | resolution",
       "optional": false,
-      "unlockAfter": ["Prerequisite beat ids (scene beats only; always [] for milestones)"]
+      "unlockAfter": []
     }
   ],
   "escalation": "3-6 sentences: concrete ratchet pattern across phases, plus threads deliberately left open.",
@@ -104,9 +104,9 @@ Return ONLY this JSON object:
 
 == QUICK CHECKLIST ==
 - [ ] Honors GENRE (register only, no repeated single gag/device), THEMES (color only) and AUTHOR'S ANSWERS (binding)
-- [ ] Stays inside one plot thread; plans world/NPC pressures without scripting PC choices
+- [ ] Stays inside one plot thread; plans world/NPC pressures and fulfillments without scripting PC choices or scheduling past a choice reserved for play
 - [ ] Every pressure is <=25 words, unstaged, uses real setting leverage, and leaks no secret
-- [ ] Every fulfillment states ONE necessary bar (no tallies, chains, or weak `or` escapes) matching `flexibility`
+- [ ] Every fulfillment states ONE necessary bar anchored to a world/NPC event (outcome-neutral toward PC response unless requested; no tallies, chains, or weak `or` escapes) matching `flexibility`
 - [ ] Every trigger names only a visible reaction (no secret leak, no payoff); world facts state facts only
 - [ ] Existing characters match story spelling{{CAST_CHECKLIST}}; beat count/kind/length match TIER block
 

@@ -149,11 +149,35 @@ describe('buildAskQuestionsVariables', () => {
             TIER: 'Act (roughly 60-150 messages of play)',
             GENRE: 'Drama',
             THEMES: 'guilt, family',
+            PLAYER_CHARACTER_BLOCK: '',
             PHASE1_ANALYSIS: 'She owes more than money.',
             EXISTING_ARCS: '- "The Harbour"',
             ARC_SO_FAR: '',
             ANSWERED: '(none)',
         });
+    });
+
+    it('passes a real player character block, skips empty default User, and keeps User with a real description', () => {
+        const base = { analysis: 'A.', userDirection: 'Dir.', existingArcs: [], tier: 'episode', reviseArc: null, genre: '', themeSeeds: '' };
+
+        const withRealPersona = buildAskQuestionsVariables({
+            ...base,
+            persona: { name: 'Ellie', description: 'Ellie Masters, a rookie hero.' },
+        });
+        assert.ok(withRealPersona.PLAYER_CHARACTER_BLOCK.startsWith('== PLAYER CHARACTER ==\n'));
+        assert.ok(withRealPersona.PLAYER_CHARACTER_BLOCK.includes('Name: Ellie\nDescription: Ellie Masters, a rookie hero.'));
+
+        const withDefaultUser = buildAskQuestionsVariables({
+            ...base,
+            persona: { name: 'User', description: '   ' },
+        });
+        assert.equal(withDefaultUser.PLAYER_CHARACTER_BLOCK, '');
+
+        const withUserAndDescription = buildAskQuestionsVariables({
+            ...base,
+            persona: { name: 'User', description: 'Ellie Masters, codename Dice.' },
+        });
+        assert.ok(withUserAndDescription.PLAYER_CHARACTER_BLOCK.includes('Name: User\nDescription: Ellie Masters, codename Dice.'));
     });
 
     it('marks an empty direction, genre and themes as such', () => {
@@ -260,7 +284,7 @@ describe('the question prompt and the outline slot', () => {
 
     it('the question prompt carries every input slot once', () => {
         const text = read('ask-questions.txt');
-        for (const slot of ['USER_DIRECTION', 'TIER', 'GENRE', 'THEMES', 'PHASE1_ANALYSIS', 'EXISTING_ARCS', 'ARC_SO_FAR', 'ANSWERED']) {
+        for (const slot of ['USER_DIRECTION', 'TIER', 'GENRE', 'THEMES', 'PLAYER_CHARACTER_BLOCK', 'PHASE1_ANALYSIS', 'EXISTING_ARCS', 'ARC_SO_FAR', 'ANSWERED']) {
             assert.equal(text.split(`{{${slot}}}`).length - 1, 1, slot);
         }
     });
@@ -419,6 +443,32 @@ describe('generation with the author\'s answers', () => {
         assert.deepEqual(sentPrompts, ['ASK A debt. | Q: How dark is it?\nA: Bleak.']);
         assert.deepEqual(phases, ['questions']);
         assert.equal(prepared.analysis, 'She owes more than money.');
+    });
+
+    it('prepareArc threads context.persona into ask-questions.txt and omits empty default User', async () => {
+        MINIMAL_TEMPLATES['ask-questions.txt'] = 'ASK {{PLAYER_CHARACTER_BLOCK}}END';
+        try {
+            const sentWithPersona = installBackend(['{ "questions": [] }']);
+            await prepareArc(
+                { ...context, persona: { name: 'Ellie', description: 'Ellie Masters, rookie hero.' } },
+                'A debt.',
+                {},
+                { analysis: 'Analysis.' },
+            );
+            assert.ok(sentWithPersona[0].includes('== PLAYER CHARACTER ==\n'));
+            assert.ok(sentWithPersona[0].includes('Name: Ellie\nDescription: Ellie Masters, rookie hero.'));
+
+            const sentWithDefaultUser = installBackend(['{ "questions": [] }']);
+            await prepareArc(
+                { ...context, persona: { name: 'User', description: '' } },
+                'A debt.',
+                {},
+                { analysis: 'Analysis.' },
+            );
+            assert.equal(sentWithDefaultUser[0], 'ASK END');
+        } finally {
+            MINIMAL_TEMPLATES['ask-questions.txt'] = 'ASK {{USER_DIRECTION}} | {{ANSWERED}}{{ARC_SO_FAR}}';
+        }
     });
 
     it('generateArc given an analysis skips Phase 1 and plans from it', async () => {

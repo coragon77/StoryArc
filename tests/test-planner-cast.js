@@ -52,7 +52,7 @@ describe('generate-arc.txt carries the cast slots', () => {
     const outlineTemplate = readFileSync(new URL('../prompts/generate-arc.txt', import.meta.url), 'utf8');
 
     it('puts the cast block after the genre block, before the creative direction', () => {
-        assert.ok(outlineTemplate.includes('{{GENRE_BLOCK}}{{CAST_BLOCK}}== AUTHOR\'S CREATIVE DIRECTION =='));
+        assert.ok(outlineTemplate.includes('{{GENRE_BLOCK}}{{CAST_BLOCK}}{{PLAYER_CHARACTER_BLOCK}}== AUTHOR\'S CREATIVE DIRECTION =='));
     });
 
     it('puts the cast slot in the checklist line on existing characters', () => {

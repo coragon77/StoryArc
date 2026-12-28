@@ -45,7 +45,7 @@ function makeAct(overrides = {}) {
 }
 
 describe('buildTierBlock', () => {
-    it('episode: scene beats, 5-8 of them, 8-20 messages, unlockAfter allowed', () => {
+    it('episode: scene beats, 5-8 of them, 8-20 messages, unlockAfter left empty (#111)', () => {
         const text = buildTierBlock('episode');
         assert.ok(text.includes('EPISODE'));
         assert.ok(text.includes('5-8'));
@@ -53,7 +53,8 @@ describe('buildTierBlock', () => {
         assert.ok(/scene beat/i.test(text));
         assert.equal(/milestone/i.test(text), false);
         assert.ok(text.includes('This arc is an EPISODE: one playable, resolvable unit of the story'));
-        assert.ok(text.includes('- unlockAfter is allowed and welcome'));
+        assert.equal(text.includes('unlockAfter is allowed'), false);
+        assert.ok(text.includes('- Leave unlockAfter empty ([]) on every scene beat. Their order is their only prerequisite.'));
     });
 
     it('act: at least 3 milestones, usually no more than 7, 60-150 messages, no unlockAfter, no scene-bound fulfillment', () => {
@@ -85,10 +86,11 @@ describe('buildTierBlock', () => {
         }
     });
 
-    it('act and saga: a process milestone is fulfilled once it has taken hold, a one-off event by the event', () => {
+    it('act and saga: a process milestone is fulfilled once it has taken hold via world/NPC shift, a one-off event by the event', () => {
         for (const tier of ['act', 'saga']) {
             const text = buildTierBlock(tier);
-            assert.ok(text.includes('- A milestone that is a process the story lives through over many scenes (a honeymoon, a slow slide, trust growing, a habit taking hold) is fulfilled at the moment that shows the process has taken hold, never at its first occurrence: the first scene in which its pressure plays must not already fulfil it, and words alone never do: name what a character does that shows it. "She has come to count on the guild\'s favour: she plans her week around it, or turns down something she used to want for it", not "The guild has done her a favour." A milestone that is a one-off event (a death, a betrayal, a first meeting) is fulfilled by the event itself.\n'), tier);
+            assert.ok(text.includes('- A milestone that is a process the story lives through over many scenes (a faction tightening its grip, a public shift, an NPC\'s loyalty or leverage hardening) is fulfilled at the moment that shows the process has taken hold, never at its first occurrence: the first scene in which its pressure plays must not already fulfil it, and words alone never do: name what an NPC or faction does that shows it. "The guild treats the favour as settled routine: its handlers rearrange rosters or turn away outside offers without asking", not "The guild has offered a favour." A milestone that is a one-off event (a death, a betrayal, a first meeting) is fulfilled by the event itself.\n'), tier);
+            assert.equal(text.includes('plans her week around it'), false, tier);
         }
         assert.equal(buildTierBlock('episode').includes('taken hold'), false);
     });
