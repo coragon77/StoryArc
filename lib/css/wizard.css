@@ -203,10 +203,11 @@
 }
 
 .story-arc-wizard-controls .menu_button {
+    width: fit-content;
     min-width: 0;
     max-width: 100%;
     white-space: normal;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
 }
 
 .story-arc-wizard-controls-end {
