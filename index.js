@@ -12,6 +12,7 @@ import {
 } from '/script.js';
 
 import { loadSettings, isEnabled, ensureChatState } from './lib/core/settings.js';
+import { syncStCopilotTools } from './lib/core/st-copilot.js';
 import { getArcs, getActiveArcs } from './lib/planning/storage.js';
 import { listStoryArcPrompts, noteGenerationType, saveLastSent, dropLastSentPastEnd } from './lib/injection/narrator-prompts.js';
 import { watchAfterReply, rollBackWatcherFrom, watchAfterSwipe, watchAfterEdit } from './lib/knowledge/reply-watcher.js';
@@ -216,6 +217,7 @@ jQuery(async () => {
 
     registerWandMenuEntry();
     addRejectMenuEntry();
+    syncStCopilotTools();
 
     eventSource.on(event_types.GENERATION_STARTED, onGenerationStarted);
     eventSource.on(event_types.CHAT_COMPLETION_PROMPT_READY, onChatCompletionPromptReady);
