@@ -71,6 +71,7 @@ describe('setupSettingsPanelEvents', () => {
         const bindings = fake.handlers.map(bound => `${bound.type} ${bound.selector}`).sort();
         assert.deepEqual(bindings, [
             'change #story-arc-enabled',
+            'change #story-arc-integrate-st-copilot',
             'change #story-arc-knowledge-appearance',
             'change #story-arc-knowledge-details',
             'change #story-arc-knowledge-enabled',
@@ -82,6 +83,7 @@ describe('setupSettingsPanelEvents', () => {
             'click #story-arc-plan-btn',
             'click #story-arc-prompts-btn',
             'click #story-arc-sent-btn',
+            'click #story-arc-settings .inline-drawer-toggle',
             'click #story-arc-settings .story-arc-close-arc-btn',
             'click #story-arc-settings .story-arc-ignore-stall-btn',
             'click #story-arc-settings .story-arc-stall-btn',
@@ -178,5 +180,83 @@ describe('the profile dropdowns', () => {
             ],
             value: 'p-gone',
         });
+    });
+});
+
+describe('ST-Copilot integration panel section', () => {
+    let extension_settings;
+    let renderSettingsPanel;
+    let updateStCopilotStatus;
+    let previousJquery;
+    let previousSupported;
+
+    before(async () => {
+        ({ extension_settings } = await import('../tests/mocks/st-mocks.js'));
+        ({ renderSettingsPanel, updateStCopilotStatus } = await import('../lib/ui/settings-panel.js'));
+        previousJquery = globalThis.$;
+        previousSupported = globalThis.__stCopilotExternalToolsSupported;
+    });
+
+    after(() => {
+        if (previousJquery === undefined) delete globalThis.$;
+        else globalThis.$ = previousJquery;
+        if (previousSupported === undefined) delete globalThis.__stCopilotExternalToolsSupported;
+        else globalThis.__stCopilotExternalToolsSupported = previousSupported;
+        delete extension_settings.story_arc;
+    });
+
+    it('renders the ST-Copilot checkbox checked by default and unchecked when false', () => {
+        delete extension_settings.story_arc;
+        assert.match(renderSettingsPanel(), /<input type="checkbox" id="story-arc-integrate-st-copilot" checked \/>/);
+
+        extension_settings.story_arc = { integrateStCopilot: true };
+        assert.match(renderSettingsPanel(), /<input type="checkbox" id="story-arc-integrate-st-copilot" checked \/>/);
+
+        extension_settings.story_arc = { integrateStCopilot: false };
+        assert.match(renderSettingsPanel(), /<input type="checkbox" id="story-arc-integrate-st-copilot" \/>/);
+    });
+
+    it('updates status text and checkbox across all four (enabled, detected) states', () => {
+        const state = { statusText: '', checked: undefined, statusPresent: true };
+        globalThis.$ = (selector) => {
+            if (selector === '#story-arc-st-copilot-status') {
+                return {
+                    length: state.statusPresent ? 1 : 0,
+                    text(value) { state.statusText = value; return this; },
+                };
+            }
+            if (selector === '#story-arc-integrate-st-copilot') {
+                return {
+                    length: 1,
+                    prop(name, value) {
+                        if (name === 'checked') state.checked = value;
+                        return this;
+                    },
+                };
+            }
+            return { length: 0 };
+        };
+
+        const cases = [
+            { enabled: true, detected: true, text: 'Active — ST-Copilot external tools detected.' },
+            { enabled: true, detected: false, text: 'Active — ST-Copilot external tools not detected.' },
+            { enabled: false, detected: true, text: 'Off — ST-Copilot external tools detected.' },
+            { enabled: false, detected: false, text: 'Off — ST-Copilot external tools not detected.' },
+        ];
+        for (const testCase of cases) {
+            extension_settings.story_arc = { integrateStCopilot: testCase.enabled };
+            globalThis.__stCopilotExternalToolsSupported = testCase.detected;
+            updateStCopilotStatus();
+            assert.equal(state.checked, testCase.enabled);
+            assert.equal(state.statusText, testCase.text);
+        }
+
+        state.statusPresent = false;
+        state.statusText = 'unchanged';
+        updateStCopilotStatus();
+        assert.equal(state.statusText, 'unchanged');
+
+        delete globalThis.$;
+        assert.doesNotThrow(() => updateStCopilotStatus());
     });
 });

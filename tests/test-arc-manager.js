@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { chat, chat_metadata } from './mocks/st-mocks.js';
 import {
     buildArcAlert, buildArcDetail, buildFocusControl, buildLastBeatCell, buildManagerContent, buildPastArc, buildPlanList,
-    buildSummary, describeWhatNarratorGets, endArcUndoSession, newestArcEditLabel, runArcEdit, showArcManager, sortActiveArcs,
-    startArcUndoSession, undoArcEdit,
+    buildSummary, describeWhatNarratorGets, endArcUndoSession, newestArcEditLabel, refreshArcManagerIfOpen, runArcEdit,
+    showArcManager, sortActiveArcs, startArcUndoSession, undoArcEdit,
 } from '../lib/ui/arc-manager.js';
 import { mockPopups, mockPopupState } from './mocks/st-mocks.js';
 import { buildBeatStrip } from '../lib/ui/beat-strip.js';
@@ -692,5 +692,11 @@ describe('buildArcDetail — creative seeds provenance', () => {
             globalThis.$ = prevJquery;
             globalThis.CSS = prevCss;
         }
+    });
+});
+
+describe('refreshArcManagerIfOpen', () => {
+    it('is a safe no-op when closed or without a DOM', () => {
+        assert.doesNotThrow(() => refreshArcManagerIfOpen());
     });
 });

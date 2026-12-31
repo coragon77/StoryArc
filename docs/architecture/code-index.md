@@ -1,7 +1,7 @@
 # Code Index
 
 - **Coverage:** `index.js`, `lib/`, `i18n/`, `prompts/`, `tests/`, `style.css`, `manifest.json`
-- **Last Updated:** 2026-12-28
+- **Last Updated:** 2026-12-31
 
 File structure and module dependencies (updated for the 2026-11-30 lean rewrite; see `docs/plans/2026-11-30-rewrite-design.md`). For quick reference, see [AGENTS.md](../../AGENTS.md). For system design, see [architecture.md](./architecture.md).
 
@@ -45,7 +45,8 @@ StoryArc/
 │                               #   duplicate merges, and one-time 3rd-scene voiceAnchor
 ├── lib/
 │   ├── core/
-│   │   ├── constants.js        # MODULE_NAME, INJECTION_HEADER, defaultSettings,
+│   │   ├── constants.js        # MODULE_NAME, INJECTION_HEADER, defaultSettings (incl.
+│   │   │                       #   integrateStCopilot: true),
 │   │   │                       #   defaultPerChatSettings, ARC_PHASES, PHASE_ORDER,
 │   │   │                       #   PACING_DIRECTIVES, TIER_TABLE (label, beatKind,
 │   │   │                       #   beatCount, lengthBand per tier), ARC_FOCUS,
@@ -54,7 +55,8 @@ StoryArc/
 │   │   │                       #   KNOWLEDGE_PROMPT_KEY ('story_arc_knowledge'),
 │   │   │                       #   NAMES_PROMPT_KEY ('story_arc_names'), HOLDER_HOW,
 │   │   │                       #   createEmptyKnowledgeLedger() — the ledger's schema
-│   │   └── settings.js         # loadSettings(), getSettings(), isEnabled(),
+│   │   ├── settings.js         # loadSettings(), getSettings(), isEnabled(),
+│   │   │                       #   isStCopilotIntegrationEnabled() (defaults true),
 │   │                           #   ensureChatState() (runs migrateArc() over arcs
 │   │                           #   stored before tiers existed — see the migration
 │   │                           #   note in architecture.md), getChatSettings(),
@@ -75,6 +77,17 @@ StoryArc/
 │   │                           #   currentMilestone(arc) — the first open milestone
 │   │                           #   after the last completed one, the one that presses
 │   │                           #   (ADR-0010)
+│   │   └── st-copilot.js       # Optional ST-Copilot external-tool bridge (7 tools:
+│   │                           #   2 read — storyarc_arcs, storyarc_knowledge; 5 write —
+│   │                           #   storyarc_generate_arc, storyarc_create_arc,
+│   │                           #   storyarc_update_arc, storyarc_manage_fact,
+│   │                           #   storyarc_manage_character) registered in place in
+│   │                           #   globalThis.stCopilotExternalTools via
+│   │                           #   syncStCopilotTools(); SPOILER_GUARDRAIL;
+│   │                           #   isStCopilotDetected(); 2-step __ask_user confirmation
+│   │                           #   gate (5-min TTL) + clearPendingConfirmations();
+│   │                           #   setStCopilotUiSync() DOM-free UI hook wiring;
+│   │                           #   generationInFlight & ledger busy concurrency guards
 │   ├── context/
 │   │   ├── harvester.js        # harvestContext() — orchestrates all context sources,
 │   │   │                       #   returns HarvestedContext object;
@@ -124,8 +137,8 @@ StoryArc/
 │   │   │                       #   {{PLAYER_CHARACTER}} in Plan Check PUBLIC CONTEXT;
 │   │   │                       #   passes { tier } into validateArcPlan; on re-plan
 │   │   │                       #   merges with mergeReplan(reviseArc, arc), then
-│   │   │                       #   runPlanCheck(arc, analysis, replanStory, thread, names,
-│   │   │                       #   callbacks, onScreenSecretIds) (Phase 3; isReplan =
+│   │   │                       #   exported runPlanCheck(arc, analysis, replanStory,
+│   │   │                       #   replanTitle, callbacks, onScreenSecretIds, persona) (Phase 3; isReplan =
 │   │   │                       #   replanStory !== null, derived once) with the exported
 │   │   │                       #   buildPlanCheckVariables(arc, analysis, replanStory,
 │   │   │                       #   thread, cast) — {{THREAD_BLOCK}}, {{EXISTING_ARCS}}
@@ -404,7 +417,10 @@ StoryArc/
 │   │   ├── ledger-ops.js       # Shared pure ledger helpers: migrateKnowledgeLedger,
 │   │   │                       #   character matching, StoryImage details/appearance
 │   │   │                       #   helpers, quote verification (findQuoteInText),
-│   │   │                       #   mergeCharacters, deleteCharacter, relation formatting
+│   │   │                       #   addCharacter, updateCharacter (lockUnchanged,
+│   │   │                       #   unlockDetails), mergeCharacters, deleteCharacter,
+│   │   │                       #   addFact, updateFact, deleteFact, soleHolderFacts,
+│   │   │                       #   relation formatting
 │   │   ├── reply-watcher.js    # Process A — per-reply watcher (prompts/watch-reply.txt):
 │   │   │                       #   conditional watchAfterReply (present + StoryImage
 │   │   │                       #   record creation, listRecognisableBeats offering all
@@ -439,6 +455,8 @@ StoryArc/
 │   │   │                       #   Knowledge tracker (switch, details, interval, tracker profile,
 │   │   │                       #   status line from knowledge-status.js; details,
 │   │   │                       #   interval, tracker profile and Knowledge disabled while it is off);
+│   │   │                       #   ST-Copilot integration (integrateStCopilot toggle +
+│   │   │                       #   updateStCopilotStatus() live detection readout);
 │   │   │                       #   setupSettingsPanelEvents() also wires the drawer's
 │   │   │                       #   stall nudge (#story-arc-settings .story-arc-stall-btn
 │   │   │                       #   → showWizard(arcId))
@@ -510,7 +528,9 @@ StoryArc/
 │   │   │                       #   undoArcEdit, newestArcEditLabel over arcs +
 │   │   │                       #   pendingMarks; patches rows in place; Re-plan, Plan
 │   │   │                       #   a new arc and Knowledge close it, then open the
-│   │   │                       #   wizard or the knowledge popup
+│   │   │                       #   wizard or the knowledge popup;
+│   │   │                       #   refreshArcManagerIfOpen() reconciles and re-renders
+│   │   │                       #   after external mutations (no-op when closed)
 │   │   ├── knowledge-popup.js  # showKnowledgePopup() — What changed (listChangeLines:
 │   │   │                       #   the update log's change items as lines, Fine,
 │   │   │                       #   fixes on the line) and Cast & facts (search,
@@ -536,7 +556,9 @@ StoryArc/
 │   │   │                       #   records it for undoLedgerEdit (undo-stack.js,
 │   │   │                       #   per popup session, #68); new holders are how
 │   │   │                       #   HOLDER_HOW.user, at null. Opened from the Arc
-│   │   │                       #   Manager and the wand menu while the tracker is on
+│   │   │                       #   Manager and the wand menu while the tracker is on;
+│   │   │                       #   refreshKnowledgePopupIfOpen() re-renders in place
+│   │   │                       #   after external mutations (clears stale IDs)
 │   │   ├── knowledge-status.js # updateKnowledgeStatus() — the drawer's status line:
 │   │   │                       #   last update, + "N new names to check" and a
 │   │   │                       #   Knowledge popup button; called by index.js, the
@@ -931,8 +953,13 @@ The three architecture docs moved out of the repo root into `docs/architecture/`
 ```
 lib/core/
 ├── constants.js  (no external deps)
-└── settings.js   (imports: constants.js, /scripts/extensions.js, /script.js;
-                   ensureChatState() runs migrateArc() over stored arcs)
+├── settings.js   (imports: constants.js, /scripts/extensions.js, /script.js;
+│                  ensureChatState() runs migrateArc() over stored arcs)
+└── st-copilot.js (imports: constants.js, settings.js, planning/* incl. runPlanCheck,
+                   injection/clock.js, injection/narrator-prompts.js,
+                   context/harvester.js, knowledge/ledger-ops.js,
+                   knowledge/reply-watcher.js isWatcherRunning,
+                   knowledge/memory-batch.js isBatchRunning, /script.js)
 
 lib/context/
 ├── chat-history.js  (imports: /script.js)
@@ -1049,11 +1076,14 @@ lib/ui/
 │                              /scripts/utils.js)
 └── undo-stack.js    (imports: nothing)
 
-index.js  (imports: core/settings.js, planning/storage.js,
+index.js  (imports: core/settings.js, core/st-copilot.js
+                    (clearPendingConfirmations, setStCopilotUiSync, syncStCopilotTools),
+                    planning/storage.js,
                     planning/beat-completion.js reopenCompletionsFrom, injection/narrator-prompts.js,
                     injection/signals.js,
                     knowledge/reply-watcher.js, knowledge/memory-batch.js,
-                    ui/settings-panel.js, ui/knowledge-status.js,
+                    ui/settings-panel.js, ui/arc-manager.js refreshArcManagerIfOpen,
+                    ui/knowledge-popup.js refreshKnowledgePopupIfOpen, ui/knowledge-status.js,
                     ui/prompts.js describeStoredPrompts + refreshPromptsDrawer,
                     ui/wand-menu.js, ui/wizard.js closeWizard,
                     ui/progress.js, /script.js)
@@ -1064,6 +1094,7 @@ index.js  (imports: core/settings.js, planning/storage.js,
 | Feature | Primary File | Supporting Files |
 |---------|-------------|------------------|
 | Extension entry | `index.js` | `lib/core/constants.js`, `lib/core/settings.js` |
+| ST-Copilot integration | `lib/core/st-copilot.js` | `lib/core/settings.js` (`isStCopilotIntegrationEnabled`), `lib/ui/settings-panel.js` (`updateStCopilotStatus`), `lib/ui/arc-manager.js` (`refreshArcManagerIfOpen`), `lib/ui/knowledge-popup.js` (`refreshKnowledgePopupIfOpen`), `lib/knowledge/ledger-ops.js`, `lib/planning/generator.js` (`runPlanCheck`), `index.js` (`setStCopilotUiSync`, `syncStCopilotTools`, `clearPendingConfirmations`) |
 | Context harvesting | `lib/context/harvester.js` (`fetchLorebookEntries`, `categorizeEntries`, `getCharacterData`, `getPersonaData`) | `chat-history.js` |
 | Arc generation | `lib/planning/generator.js` (`loadTemplate`, `fillTemplate`) | `validation.js`, `arc-preset.js`, `prompts/` |
 | Arc preset + profile | `lib/planning/arc-preset.js` | `lib/ui/settings-panel.js`, `lib/planning/generator.js` (`formatArcDirectives`) |

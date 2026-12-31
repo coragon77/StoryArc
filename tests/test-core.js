@@ -2,7 +2,7 @@ import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { MODULE_NAME, defaultSettings, createDefaultArc, TIER_TABLE, KNOWLEDGE_PROMPT_KEY } from '../lib/core/constants.js';
-import { loadSettings, getSettings, isEnabled, getKnowledgeTrackerSettings, isKnowledgeTrackerEnabled, isCharacterDetailsEnabled, isAppearanceEnabled, beatRecognitionPath } from '../lib/core/settings.js';
+import { loadSettings, getSettings, isEnabled, isStCopilotIntegrationEnabled, getKnowledgeTrackerSettings, isKnowledgeTrackerEnabled, isCharacterDetailsEnabled, isAppearanceEnabled, beatRecognitionPath } from '../lib/core/settings.js';
 import { calculatePhase } from '../lib/injection/pacing.js';
 import { chat, chat_metadata, extension_settings } from './mocks/st-mocks.js';
 
@@ -11,8 +11,9 @@ describe('core/constants', () => {
         assert.equal(MODULE_NAME, 'story_arc');
     });
 
-    it('exports defaultSettings with enabled=false', () => {
+    it('exports defaultSettings with enabled=false and integrateStCopilot=true', () => {
         assert.equal(defaultSettings.enabled, false);
+        assert.equal(defaultSettings.integrateStCopilot, true);
     });
 
     it('reserves story_arc_knowledge as the knowledge block\'s prompt key', () => {
@@ -149,6 +150,7 @@ describe('global settings — loadSettings, getSettings, isEnabled', () => {
         assert.deepEqual(extension_settings.story_arc, {
             enabled: false,
             defaultConnectionProfile: null,
+            integrateStCopilot: true,
             knowledgeTracker: { enabled: false, characterDetails: false, appearance: false, connectionProfile: null },
         });
     });
@@ -159,6 +161,7 @@ describe('global settings — loadSettings, getSettings, isEnabled', () => {
         assert.deepEqual(extension_settings.story_arc, {
             enabled: false,
             defaultConnectionProfile: 'profile-7',
+            integrateStCopilot: true,
             knowledgeTracker: { enabled: false, characterDetails: false, appearance: false, connectionProfile: null },
         });
     });
@@ -249,6 +252,7 @@ describe('global settings — loadSettings, getSettings, isEnabled', () => {
         assert.deepEqual(getSettings(), {
             enabled: false,
             defaultConnectionProfile: null,
+            integrateStCopilot: true,
             knowledgeTracker: { enabled: false, characterDetails: false, appearance: false, connectionProfile: null },
         });
     });
@@ -262,5 +266,33 @@ describe('global settings — loadSettings, getSettings, isEnabled', () => {
         assert.equal(isEnabled(), false);
         delete extension_settings.story_arc;
         assert.equal(isEnabled(), false);
+    });
+
+    it('loadSettings normalizes non-boolean integrateStCopilot back to true and preserves explicit false', () => {
+        for (const badValue of ['false', 'yes', 0, null, {}]) {
+            extension_settings.story_arc = { enabled: true, integrateStCopilot: badValue };
+            loadSettings();
+            assert.equal(extension_settings.story_arc.integrateStCopilot, true);
+        }
+
+        extension_settings.story_arc = { enabled: true, integrateStCopilot: false };
+        loadSettings();
+        assert.equal(extension_settings.story_arc.integrateStCopilot, false);
+
+        extension_settings.story_arc = { enabled: true };
+        loadSettings();
+        assert.equal(extension_settings.story_arc.integrateStCopilot, true);
+    });
+
+    it('isStCopilotIntegrationEnabled defaults to true and returns false only when explicitly false', () => {
+        assert.equal(isStCopilotIntegrationEnabled(), true);
+        extension_settings.story_arc = { enabled: true };
+        assert.equal(isStCopilotIntegrationEnabled(), true);
+        extension_settings.story_arc = { enabled: true, integrateStCopilot: true };
+        assert.equal(isStCopilotIntegrationEnabled(), true);
+        extension_settings.story_arc = { enabled: true, integrateStCopilot: false };
+        assert.equal(isStCopilotIntegrationEnabled(), false);
+        extension_settings.story_arc = { enabled: true, integrateStCopilot: 'no' };
+        assert.equal(isStCopilotIntegrationEnabled(), true);
     });
 });

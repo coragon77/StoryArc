@@ -11,15 +11,17 @@ import {
     saveMetadata,
 } from '/script.js';
 
-import { loadSettings, isEnabled, ensureChatState } from './lib/core/settings.js';
-import { syncStCopilotTools } from './lib/core/st-copilot.js';
+import { loadSettings, isEnabled, isStCopilotIntegrationEnabled, ensureChatState } from './lib/core/settings.js';
+import { clearPendingConfirmations, setStCopilotUiSync, syncStCopilotTools } from './lib/core/st-copilot.js';
 import { getArcs, getActiveArcs } from './lib/planning/storage.js';
 import { listStoryArcPrompts, noteGenerationType, saveLastSent, dropLastSentPastEnd } from './lib/injection/narrator-prompts.js';
 import { watchAfterReply, rollBackWatcherFrom, watchAfterSwipe, watchAfterEdit } from './lib/knowledge/reply-watcher.js';
 import { maybeRunMemoryBatch } from './lib/knowledge/memory-batch.js';
 import { parseSignals, stripSignalsFromMessage, processSignalResults, flushPendingMarks, dropPendingMarksFrom, scrubArcInternals, promoteNextBeats } from './lib/injection/signals.js';
 import { reopenCompletionsFrom, removeRulingsFrom } from './lib/planning/beat-completion.js';
-import { renderSettingsPanel, setupSettingsPanelEvents } from './lib/ui/settings-panel.js';
+import { renderSettingsPanel, setupSettingsPanelEvents, updateStCopilotStatus } from './lib/ui/settings-panel.js';
+import { refreshArcManagerIfOpen } from './lib/ui/arc-manager.js';
+import { refreshKnowledgePopupIfOpen } from './lib/ui/knowledge-popup.js';
 import { updateKnowledgeStatus } from './lib/ui/knowledge-status.js';
 import { describeStoredPrompts, refreshPromptsDrawer } from './lib/ui/prompts.js';
 import { registerWandMenuEntry } from './lib/ui/wand-menu.js';
@@ -188,6 +190,7 @@ function onMessageEdited(messageIndex) {
  * clean up anything past the loaded chat's end, and refresh drawer displays.
  */
 async function onChatChanged() {
+    clearPendingConfirmations();
     closeWizard();
     closeRewriteOffer();
     closeReplanNotices();
@@ -201,6 +204,7 @@ async function onChatChanged() {
     if (isEnabled()) syncReplanNotices(openReplanFromNotice);
     await rollBackWatcherFrom(chat.length);
     updateKnowledgeStatus();
+    updateStCopilotStatus();
 }
 
 // ─── Extension Entry Point ──────────────────────────────────────────────────
@@ -217,8 +221,21 @@ jQuery(async () => {
 
     registerWandMenuEntry();
     addRejectMenuEntry();
-    syncStCopilotTools();
+    setStCopilotUiSync({
+        onArcsChanged: () => {
+            updateProgress();
+            refreshArcManagerIfOpen();
+        },
+        onKnowledgeChanged: () => {
+            updateKnowledgeStatus();
+            refreshKnowledgePopupIfOpen();
+        },
+    });
+    syncStCopilotTools(isStCopilotIntegrationEnabled());
 
+    if (event_types.APP_READY) {
+        eventSource.on(event_types.APP_READY, updateStCopilotStatus);
+    }
     eventSource.on(event_types.GENERATION_STARTED, onGenerationStarted);
     eventSource.on(event_types.CHAT_COMPLETION_PROMPT_READY, onChatCompletionPromptReady);
     eventSource.on(event_types.MESSAGE_RECEIVED, onMessageReceived);

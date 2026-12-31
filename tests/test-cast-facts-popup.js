@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
     addManualCharacter, addManualFact, buildCastFactsContent,
-    deleteFact, editManualFact, saveCharacterEdits,
+    deleteFact, editManualFact, refreshKnowledgePopupIfOpen, saveCharacterEdits,
 } from '../lib/ui/knowledge-popup.js';
 import { deleteCharacter, mergeCharacters } from '../lib/knowledge/ledger-ops.js';
 
@@ -101,5 +101,23 @@ describe('Cast & Facts popup — pure operations', () => {
         assert.deepEqual(ledger.characters[0].details.relation, [{ value: { kind: 'sister', of: 'c2' }, at: 5 }]);
         assert.equal(ledger.characters[0].details.hair.at(-1).value, 'black bob');
         assert.equal(ledger.characters[0].details.hair.at(-1).by, 'user');
+    });
+
+    it('delegates validation errors cleanly through the wrapper functions', () => {
+        const ledger = makeLedger();
+        assert.deepEqual(saveCharacterEdits(ledger, 'missing', { name: 'X' }), { error: 'Character not found.' });
+        assert.deepEqual(saveCharacterEdits(ledger, 'c1', { name: '   ' }), { error: 'Name cannot be empty.' });
+        assert.deepEqual(addManualCharacter(ledger, ''), { error: 'Name cannot be empty.' });
+        assert.deepEqual(addManualCharacter(ledger, 'ellie'), { error: '"ellie" is already in the cast.' });
+        assert.deepEqual(addManualFact(ledger, '   ', ['c1']), { error: 'Fact text cannot be empty.' });
+        assert.deepEqual(addManualFact(ledger, 'Valid', ['unknown']), { error: 'Pick at least one character who knows this fact.' });
+        assert.deepEqual(editManualFact(ledger, 'missing', 'Text', ['c1']), { error: 'Fact not found.' });
+        assert.deepEqual(editManualFact(ledger, 'f1', '', ['c1']), { error: 'Fact text cannot be empty.' });
+        assert.deepEqual(editManualFact(ledger, 'f1', 'Updated', []), { error: 'Pick at least one character who knows this fact.' });
+        assert.equal(deleteFact(ledger, 'missing'), false);
+    });
+
+    it('refreshKnowledgePopupIfOpen is a safe no-op when closed or without a DOM', () => {
+        assert.doesNotThrow(() => refreshKnowledgePopupIfOpen());
     });
 });
